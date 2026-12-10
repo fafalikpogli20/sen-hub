@@ -672,6 +672,50 @@ if (userCount === 0) {
   });
 }
 
+// Ensure core demo/executive accounts (including Fafali & Elena) exist on fresh cloud databases
+try {
+  const seedPwd = process.env.SEN_DEMO_PASSWORD || 'password123';
+  const extraAccounts = [
+    {
+      id: 'usr-fafali-exec',
+      email: 'formycandy@gmail.com',
+      name: 'Fafali Kpogli',
+      role: 'Executive Director',
+      company: 'SEN Executive Network',
+      category: 'General Business',
+      bio: 'Founder & Executive Director of SEN Hub.',
+      avatar: 'FK',
+      phone: '+233 24 555 0190',
+      address: 'Airport City, Accra, Ghana'
+    },
+    {
+      id: 'usr-1794398302348',
+      email: 'elena@sen.hub',
+      name: 'Elena Rostova',
+      role: 'Institutional Investor',
+      company: 'Vanguard SEN Capital',
+      category: 'Finance',
+      bio: 'Managing Partner at Vanguard SEN Capital backing high-growth B2B ventures.',
+      avatar: 'ER',
+      phone: '+44 20 7946 0821',
+      address: 'London / Accra'
+    }
+  ];
+  for (const acc of extraAccounts) {
+    const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(acc.email);
+    if (!exists) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = hashPassword(seedPwd, salt);
+      db.prepare(`
+        INSERT INTO users (id, email, password_hash, salt, name, role, company, category, bio, avatar, phone, address)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(acc.id, acc.email, hash, salt, acc.name, acc.role, acc.company, acc.category, acc.bio, acc.avatar, acc.phone, acc.address);
+    }
+  }
+} catch (e) {
+  console.error('Extra account seed skipped:', e.message);
+}
+
 // Default demo credentials maintenance: ensure standard demo accounts and personal account always resolve to password123
 const defaultDemoPassword = process.env.SEN_DEMO_PASSWORD || 'password123';
 const demoEmails = ['admin@sen.hub', 'partner@sen.hub', 'guest@sen.hub', 'formycandy@gmail.com', 'elena@sen.hub', 'student@sen.hub', 'ama.student@sen.hub'];

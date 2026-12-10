@@ -17,10 +17,13 @@ const JAVAC = path.join(JBR_DIR, 'bin', 'javac.exe');
 const KEYTOOL = path.join(JBR_DIR, 'bin', 'keytool.exe');
 const ANDROID_JAR = path.join(SDK_DIR, 'platforms', 'android-36.1', 'android.jar');
 
+const urlArg = process.argv.find(a => a.startsWith('--url='));
+const PROD_SERVER_URL = (urlArg ? urlArg.slice('--url='.length) : (process.env.SEN_PROD_URL || 'https://sen-hub-production.up.railway.app')).replace(/\/+$/, '');
 const OUTPUT_APK = path.join(ROOT_DIR, 'sen-hub-test.apk');
 
 console.log('=== SEN Hub Mobile APK Builder ===');
 console.log('Target APK:', OUTPUT_APK);
+console.log('Live Server URL:', PROD_SERVER_URL);
 
 // 1. Clean & Prepare Build Directories
 if (fs.existsSync(BUILD_DIR)) {
@@ -46,8 +49,8 @@ dirs.forEach(d => fs.mkdirSync(d, { recursive: true }));
 const manifestContent = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.sen.app"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+    android:versionCode="2"
+    android:versionName="1.1.0">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -273,7 +276,8 @@ public class MainActivity extends Activity {
 
     private static final String PREFS_NAME = "sen_hub_prefs";
     private static final String PREF_SERVER_URL = "server_url";
-    private static final String PREF_DEFAULT_WIFI = "http://192.168.100.4:3000";
+    private static final String PREF_DEFAULT_PROD = "${PROD_SERVER_URL}";
+    private static final String PREF_DEFAULT_WIFI = "${PROD_SERVER_URL}";
     private static final String PREF_DEFAULT_EMU = "http://10.0.2.2:3000";
     private static final String OFFLINE_URL = "file:///android_asset/www/index.html";
     private static final int FILE_CHOOSER_REQUEST = 1001;
@@ -321,9 +325,17 @@ public class MainActivity extends Activity {
     private String getSavedServerUrl() {
         String saved = prefs.getString(PREF_SERVER_URL, null);
         if (saved != null && !saved.trim().isEmpty()) {
-            return saved.trim();
+            String trimmed = saved.trim();
+            // Auto-migrate stale local Wi-Fi, emulator, or offline file:// URLs to live cloud HTTPS
+            if (trimmed.startsWith("http://192.168.") || trimmed.startsWith("http://10.0.2.2")
+                    || trimmed.startsWith("http://localhost") || trimmed.startsWith("http://127.0.0.1")
+                    || trimmed.startsWith("file://")) {
+                saveServerUrl(PREF_DEFAULT_PROD);
+                return PREF_DEFAULT_PROD;
+            }
+            return trimmed;
         }
-        return isRunningOnEmulator() ? PREF_DEFAULT_EMU : PREF_DEFAULT_WIFI;
+        return PREF_DEFAULT_PROD;
     }
 
     private void saveServerUrl(String url) {
@@ -344,6 +356,12 @@ public class MainActivity extends Activity {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        }
+
+        android.webkit.CookieManager cookieManager = android.webkit.CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            cookieManager.setAcceptThirdPartyCookies(webView, true);
         }
 
         webView.setWebViewClient(new WebViewClient() {
@@ -370,6 +388,15 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String url = uri != null ? uri.toString() : "";
+                if (url.startsWith("https://wa.me/") || url.startsWith("whatsapp:") || url.startsWith("tel:") || url.startsWith("mailto:")
+                        || url.contains("orc.gov.gh") || url.contains("ghana.gov.gh")) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                        return true;
+                    } catch (Exception ignored) {}
+                }
                 return false;
             }
         });
@@ -393,10 +420,10 @@ public class MainActivity extends Activity {
 
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("image/*");
+                intent.setType("*/*");
 
                 try {
-                    startActivityForResult(Intent.createChooser(intent, "Select Product Image"), FILE_CHOOSER_REQUEST);
+                    startActivityForResult(Intent.createChooser(intent, "Select File (Image, CV, or Pitch Deck)"), FILE_CHOOSER_REQUEST);
                 } catch (Exception e) {
                     uploadMessage = null;
                     Toast.makeText(MainActivity.this, "Cannot open file picker", Toast.LENGTH_SHORT).show();
