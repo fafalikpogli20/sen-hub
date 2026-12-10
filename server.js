@@ -3672,6 +3672,34 @@ const server = http.createServer(async (req, res) => {
 // WEBSOCKET SERVER — Real-time chat per room
 // ==========================================================================
 const wss = new WebSocketServer({ server });
+const activeRoomCalls = new Map(); // roomId -> { callId, roomId, roomName, startedBy, startedAt, participants: Map<userId, obj> }
+
+function getSerializedRoomCall(roomId) {
+  const call = activeRoomCalls.get(roomId);
+  if (!call || call.participants.size === 0) {
+    activeRoomCalls.delete(roomId);
+    return { active: false, roomId, participants: [] };
+  }
+  return {
+    active: true,
+    callId: call.callId,
+    roomId: call.roomId,
+    roomName: call.roomName,
+    startedBy: call.startedBy,
+    startedAt: call.startedAt,
+    participants: Array.from(call.participants.values())
+  };
+}
+
+function broadcastRoomCallStatus(roomId) {
+  const statusObj = { type: 'room_call_status', ...getSerializedRoomCall(roomId) };
+  const payload = JSON.stringify(statusObj);
+  wss.clients.forEach(c => {
+    if (c.readyState === 1 && (c._senRoomId === roomId || c._senCallRoomId === roomId)) {
+      try { c.send(payload); } catch (e) {}
+    }
+  });
+}
 
 wss.on('connection', (ws, req) => {
   const origin = req.headers.origin;
@@ -3720,10 +3748,163 @@ wss.on('connection', (ws, req) => {
         ws._senRoomId = msg.roomId;
         if (prevRoom && prevRoom !== msg.roomId) broadcastRoomPresence(prevRoom);
         broadcastRoomPresence(msg.roomId);
+        // Send current active video call status for this room if any
+        ws.send(JSON.stringify({ type: 'room_call_status', ...getSerializedRoomCall(msg.roomId) }));
       } else if (msg.type === 'leave') {
         const prevRoom = ws._senRoomId;
         ws._senRoomId = null;
         if (prevRoom) broadcastRoomPresence(prevRoom);
+      } else if (msg.type === 'call_join' && msg.roomId) {
+        const room = db.prepare('SELECT id, name, is_private FROM communities WHERE id = ?').get(msg.roomId);
+        if (!room || (room.is_private && user.role !== 'Executive Director' && !db.prepare('SELECT 1 FROM community_members WHERE room_id = ? AND user_id = ?').get(msg.roomId, user.id))) {
+          ws.send(JSON.stringify({ type: 'error', error: 'Access denied for this room video call' }));
+          return;
+        }
+        let call = activeRoomCalls.get(msg.roomId);
+        const isBrandNewCall = !call || call.participants.size === 0;
+        if (isBrandNewCall) {
+          call = {
+            callId: `call-${crypto.randomUUID().slice(0, 8)}`,
+            roomId: room.id,
+            roomName: room.name,
+            startedBy: user.name || 'Member',
+            startedAt: Date.now(),
+            participants: new Map()
+          };
+          activeRoomCalls.set(msg.roomId, call);
+        }
+        const existingPeers = Array.from(call.participants.values()).filter(p => p.userId !== user.id);
+        const selfParticipant = {
+          userId: user.id,
+          name: user.name || 'Member',
+          avatar: user.avatar || (user.name || 'M').slice(0, 2).toUpperCase(),
+          role: user.role || 'Member',
+          audioEnabled: msg.audioEnabled !== false,
+          videoEnabled: msg.videoEnabled !== false,
+          screenSharing: false,
+          handRaised: false
+        };
+        call.participants.set(user.id, selfParticipant);
+        ws._senCallRoomId = msg.roomId;
+        ws._senRoomId = msg.roomId;
+
+        // Send roster of existing peers to newcomer so newcomer initiates WebRTC offers
+        ws.send(JSON.stringify({
+          type: 'call_roster',
+          roomId: msg.roomId,
+          callId: call.callId,
+          startedAt: call.startedAt,
+          peers: existingPeers,
+          self: selfParticipant
+        }));
+
+        // Notify existing peers in call
+        const joinedP = JSON.stringify({
+          type: 'call_peer_joined',
+          roomId: msg.roomId,
+          participant: selfParticipant
+        });
+        wss.clients.forEach(c => {
+          if (c !== ws && c.readyState === 1 && c._senCallRoomId === msg.roomId) {
+            try { c.send(joinedP); } catch (e) {}
+          }
+        });
+
+        // Broadcast room call banner status to everyone in the room
+        broadcastRoomCallStatus(msg.roomId);
+
+        // Log a system notice in chat when a new live call starts
+        if (isBrandNewCall) {
+          try {
+            const msgId = `m-${crypto.randomUUID()}`;
+            const modeTxt = msg.videoEnabled === false ? 'voice call' : 'video call';
+            const sysText = `📹 ${selfParticipant.name} started a live ${modeTxt} in this room — click "Join Live Call" above to connect.`;
+            const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            db.prepare(`
+              INSERT INTO messages (id, room_id, user_id, author, text, from_type, time)
+              VALUES (?, ?, ?, 'SEN Live Call', ?, 'system', ?)
+            `).run(msgId, room.id, user.id, sysText, nowTime);
+            const sysPayload = JSON.stringify({
+              type: 'new_message',
+              roomId: room.id,
+              message: { id: msgId, userId: '', author: 'SEN Live Call', text: sysText, from: 'system', time: nowTime }
+            });
+            wss.clients.forEach(c => {
+              if (c.readyState === 1 && c._senRoomId === room.id) {
+                try { c.send(sysPayload); } catch (e) {}
+              }
+            });
+          } catch (sysErr) {}
+        }
+      } else if (msg.type === 'call_signal' && msg.roomId && msg.targetUserId) {
+        if (ws._senCallRoomId !== msg.roomId) return;
+        const relay = JSON.stringify({
+          type: 'call_signal',
+          roomId: msg.roomId,
+          fromUserId: user.id,
+          fromName: user.name || 'Member',
+          signalType: msg.signalType,
+          payload: msg.payload
+        });
+        wss.clients.forEach(c => {
+          if (c !== ws && c.readyState === 1 && c._senCallRoomId === msg.roomId && c._senUser && c._senUser.id === msg.targetUserId) {
+            try { c.send(relay); } catch (e) {}
+          }
+        });
+      } else if (msg.type === 'call_media_state' && msg.roomId) {
+        const call = activeRoomCalls.get(msg.roomId);
+        if (call && call.participants.has(user.id)) {
+          const p = call.participants.get(user.id);
+          if (msg.audioEnabled !== undefined) p.audioEnabled = Boolean(msg.audioEnabled);
+          if (msg.videoEnabled !== undefined) p.videoEnabled = Boolean(msg.videoEnabled);
+          if (msg.screenSharing !== undefined) p.screenSharing = Boolean(msg.screenSharing);
+          if (msg.handRaised !== undefined) p.handRaised = Boolean(msg.handRaised);
+          const stateP = JSON.stringify({
+            type: 'call_peer_media_state',
+            roomId: msg.roomId,
+            userId: user.id,
+            audioEnabled: p.audioEnabled,
+            videoEnabled: p.videoEnabled,
+            screenSharing: p.screenSharing,
+            handRaised: p.handRaised
+          });
+          wss.clients.forEach(c => {
+            if (c !== ws && c.readyState === 1 && c._senCallRoomId === msg.roomId) {
+              try { c.send(stateP); } catch (e) {}
+            }
+          });
+        }
+      } else if (msg.type === 'call_reaction' && msg.roomId && msg.emoji) {
+        if (ws._senCallRoomId !== msg.roomId) return;
+        const reactP = JSON.stringify({
+          type: 'call_reaction',
+          roomId: msg.roomId,
+          userId: user.id,
+          userName: user.name || 'Member',
+          emoji: String(msg.emoji).slice(0, 8)
+        });
+        wss.clients.forEach(c => {
+          if (c.readyState === 1 && c._senCallRoomId === msg.roomId) {
+            try { c.send(reactP); } catch (e) {}
+          }
+        });
+      } else if (msg.type === 'call_leave') {
+        const targetCallRoom = msg.roomId || ws._senCallRoomId;
+        ws._senCallRoomId = null;
+        if (targetCallRoom) {
+          const call = activeRoomCalls.get(targetCallRoom);
+          if (call) {
+            call.participants.delete(user.id);
+            const leftP = JSON.stringify({ type: 'call_peer_left', roomId: targetCallRoom, userId: user.id, name: user.name });
+            wss.clients.forEach(c => {
+              if (c !== ws && c.readyState === 1 && c._senCallRoomId === targetCallRoom) {
+                try { c.send(leftP); } catch (e) {}
+              }
+            });
+            if (call.participants.size === 0) activeRoomCalls.delete(targetCallRoom);
+            broadcastRoomCallStatus(targetCallRoom);
+          }
+        }
       } else if (msg.type === 'typing' && msg.roomId && ws._senRoomId === msg.roomId) {
         const tp = JSON.stringify({
           type: 'room_typing',
@@ -3781,7 +3962,23 @@ wss.on('connection', (ws, req) => {
   });
   ws.on('close', () => {
     const prevRoom = ws._senRoomId;
+    const prevCallRoom = ws._senCallRoomId;
     ws._senRoomId = null;
+    ws._senCallRoomId = null;
+    if (prevCallRoom) {
+      const call = activeRoomCalls.get(prevCallRoom);
+      if (call) {
+        call.participants.delete(user.id);
+        const leftP = JSON.stringify({ type: 'call_peer_left', roomId: prevCallRoom, userId: user.id, name: user.name });
+        wss.clients.forEach(c => {
+          if (c !== ws && c.readyState === 1 && c._senCallRoomId === prevCallRoom) {
+            try { c.send(leftP); } catch (e) {}
+          }
+        });
+        if (call.participants.size === 0) activeRoomCalls.delete(prevCallRoom);
+        broadcastRoomCallStatus(prevCallRoom);
+      }
+    }
     if (prevRoom) broadcastRoomPresence(prevRoom);
   });
   ws.on('error', (err) => console.error('WS error:', err.message));
