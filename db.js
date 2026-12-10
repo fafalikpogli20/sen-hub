@@ -447,6 +447,19 @@ try {
   }
 } catch(e) {}
 
+// Migration: Ensure communities table supports private chatroom invite codes and creator tracking
+try { db.exec("ALTER TABLE communities ADD COLUMN invite_code TEXT DEFAULT '';"); } catch(e) {}
+try { db.exec("ALTER TABLE communities ADD COLUMN created_by TEXT DEFAULT '';"); } catch(e) {}
+try {
+  const privRooms = db.prepare("SELECT id, invite_code FROM communities WHERE is_private = 1").all();
+  for (const r of privRooms) {
+    if (!r.invite_code) {
+      const code = 'SEN-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+      db.prepare('UPDATE communities SET invite_code = ? WHERE id = ?').run(code, r.id);
+    }
+  }
+} catch(e) {}
+
 // Migration: Ensure vendors table has country column and seed countries for default associates
 try { db.exec("ALTER TABLE vendors ADD COLUMN country TEXT DEFAULT 'Ghana';"); } catch(e) {}
 try {

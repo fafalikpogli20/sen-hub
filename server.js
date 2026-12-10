@@ -320,7 +320,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/') && ![
-    '/api/users', '/api/vendors', '/api/contracts', '/api/rfps', '/api/communities', '/api/communities/deleted', '/api/communities/undo-delete', '/api/messages', '/api/mentor-projects', '/api/calendar-appointments', '/api/calendar-appointments/sync-partner', '/api/company-registrations', '/api/notifications',
+    '/api/users', '/api/vendors', '/api/contracts', '/api/rfps', '/api/communities', '/api/communities/deleted', '/api/communities/undo-delete', '/api/communities/join-code', '/api/messages', '/api/mentor-projects', '/api/calendar-appointments', '/api/calendar-appointments/sync-partner', '/api/company-registrations', '/api/notifications',
     '/api/partner-requests',
     '/api/marketplace/stores', '/api/marketplace/products', '/api/marketplace/orders', '/api/meetings',
     '/api/internships',
@@ -333,6 +333,7 @@ const server = http.createServer(async (req, res) => {
       !/^\/api\/marketplace\/products\/[^/]+\/(reviews|track)$/.test(pathname) &&
       !/^\/api\/marketplace\/orders\/[^/]+$/.test(pathname) &&
       !/^\/api\/communities\/[^/]+\/restore$/.test(pathname) &&
+      !/^\/api\/communities\/[^/]+\/members(\/[^/]+)?$/.test(pathname) &&
       !/^\/api\/meetings\/[^/]+\/(end|notes)$/.test(pathname) &&
       !/^\/api\/rfps\/[^/]+\/(bids|award|quick-undercut)$/.test(pathname) &&
       !/^\/api\/mentor-projects\/[^/]+\/(apply|accept-mentor|milestones|progress-reports)$/.test(pathname) &&
@@ -1933,31 +1934,202 @@ const server = http.createServer(async (req, res) => {
     // ==========================================================================
   // COMMUNITIES & DISCUSSIONS API
   // ==========================================================================
+  function serializeCommunityRoom(r) {
+    if (!r) return null;
+    const msgs = db.prepare('SELECT * FROM messages WHERE room_id = ? ORDER BY rowid ASC').all(r.id);
+    const memberRows = db.prepare(`
+      SELECT u.id, u.name, u.email, u.role, u.avatar
+      FROM community_members cm
+      JOIN users u ON u.id = cm.user_id
+      WHERE cm.room_id = ?
+      ORDER BY u.name ASC
+    `).all(r.id);
+    let participants = [];
+    try { participants = r.participants ? JSON.parse(r.participants) : []; } catch (e) {}
+    if (r.is_private && memberRows.length > 0) {
+      const merged = new Set(memberRows.map(m => m.name));
+      participants.forEach(p => { if (p) merged.add(p); });
+      participants = Array.from(merged);
+    }
+    return {
+      id: r.id,
+      name: r.name,
+      isPrivate: Boolean(r.is_private),
+      securityTag: r.security_tag,
+      topic: r.topic,
+      inviteCode: r.invite_code || '',
+      createdBy: r.created_by || '',
+      participants,
+      members: memberRows,
+      messages: msgs.map(m => ({
+        id: m.id,
+        userId: m.user_id || '',
+        author: m.author,
+        text: m.text,
+        from: m.from_type,
+        time: m.time
+      }))
+    };
+  }
+
+  function pushWsToUserIds(userIds, payloadObj) {
+    const idSet = new Set(userIds.filter(Boolean));
+    if (idSet.size === 0) return;
+    const payload = JSON.stringify(payloadObj);
+    wss.clients.forEach(client => {
+      if (client.readyState === 1 && client._senUser && idSet.has(client._senUser.id)) {
+        try { client.send(payload); } catch (e) {}
+      }
+    });
+  }
+
   if (req.method === 'GET' && pathname === '/api/communities') {
     const allRows = authUser.role === 'Executive Director'
       ? db.prepare('SELECT * FROM communities ORDER BY rowid ASC').all()
       : db.prepare(`SELECT c.* FROM communities c WHERE c.is_private = 0 OR EXISTS (
           SELECT 1 FROM community_members cm WHERE cm.room_id = c.id AND cm.user_id = ?
         ) ORDER BY c.rowid ASC`).all(authUser.id);
-    const rooms = allRows.map(r => {
-      const msgs = db.prepare('SELECT * FROM messages WHERE room_id = ? ORDER BY rowid ASC').all(r.id);
-      return {
-        id: r.id,
-        name: r.name,
-        isPrivate: Boolean(r.is_private),
-        securityTag: r.security_tag,
-        topic: r.topic,
-        participants: r.participants ? JSON.parse(r.participants) : [],
-        messages: msgs.map(m => ({
-          id: m.id,
-          author: m.author,
-          text: m.text,
-          from: m.from_type,
-          time: m.time
-        }))
-      };
-    });
-    return sendJSON(res, 200, rooms);
+    return sendJSON(res, 200, allRows.map(serializeCommunityRoom));
+  }
+
+  // POST /api/communities/join-code — Join a private chatroom instantly via Invite Code
+  if (req.method === 'POST' && pathname === '/api/communities/join-code') {
+    try {
+      const data = await parseBody(req);
+      const rawCode = String(data.inviteCode || '').trim().toUpperCase();
+      if (!rawCode) return sendJSON(res, 400, { error: 'Enter a valid Private Chatroom invite code (e.g. SEN-8K4P2M).' });
+      const roomRow = db.prepare('SELECT * FROM communities WHERE is_private = 1 AND UPPER(invite_code) = ?').get(rawCode);
+      if (!roomRow) return sendJSON(res, 404, { error: 'No private chatroom found with that invite code.' });
+
+      const already = db.prepare('SELECT 1 FROM community_members WHERE room_id = ? AND user_id = ?').get(roomRow.id, authUser.id);
+      db.prepare('INSERT OR IGNORE INTO community_members (room_id, user_id) VALUES (?, ?)').run(roomRow.id, authUser.id);
+
+      let parts = [];
+      try { parts = JSON.parse(roomRow.participants || '[]'); } catch (e) {}
+      if (!parts.includes(authUser.name)) {
+        parts.push(authUser.name);
+        db.prepare('UPDATE communities SET participants = ? WHERE id = ?').run(JSON.stringify(parts), roomRow.id);
+      }
+
+      if (!already) {
+        const msgId = `m-${crypto.randomUUID()}`;
+        const joinText = `👋 ${authUser.name} joined this private live chatroom.`;
+        const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        db.prepare(`
+          INSERT INTO messages (id, room_id, user_id, author, text, from_type, time)
+          VALUES (?, ?, ?, ?, ?, 'system', ?)
+        `).run(msgId, roomRow.id, authUser.id, 'SEN Live Chat', joinText, nowTime);
+
+        const joinPayload = JSON.stringify({
+          type: 'new_message',
+          roomId: roomRow.id,
+          message: { id: msgId, userId: '', author: 'SEN Live Chat', text: joinText, from: 'system', time: nowTime }
+        });
+        wss.clients.forEach(c => {
+          if (c.readyState === 1 && c._senRoomId === roomRow.id) c.send(joinPayload);
+        });
+      }
+
+      const fullRoom = serializeCommunityRoom(db.prepare('SELECT * FROM communities WHERE id = ?').get(roomRow.id));
+      const updatePayload = JSON.stringify({ type: 'room_members_updated', roomId: fullRoom.id, room: fullRoom });
+      wss.clients.forEach(c => {
+        if (c.readyState === 1 && c._senRoomId === fullRoom.id) c.send(updatePayload);
+      });
+      return sendJSON(res, 200, { message: `Joined private chatroom "${fullRoom.name}"!`, room: fullRoom });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // POST /api/communities/:id/members — Invite member(s) into an existing Private Chatroom
+  const roomMemberPostMatch = pathname.match(/^\/api\/communities\/([^/]+)\/members$/);
+  if (req.method === 'POST' && roomMemberPostMatch) {
+    try {
+      const roomId = decodeURIComponent(roomMemberPostMatch[1]);
+      const roomRow = db.prepare('SELECT * FROM communities WHERE id = ?').get(roomId);
+      if (!roomRow) return sendJSON(res, 404, { error: 'Chatroom not found' });
+      if (!roomRow.is_private) return sendJSON(res, 400, { error: 'Public channels are already open to all members.' });
+
+      const isMember = Boolean(db.prepare('SELECT 1 FROM community_members WHERE room_id = ? AND user_id = ?').get(roomId, authUser.id));
+      if (!isMember && roomRow.created_by !== authUser.id && authUser.role !== 'Executive Director') {
+        return sendJSON(res, 403, { error: 'Only members of this private chatroom can invite others.' });
+      }
+
+      const data = await parseBody(req);
+      const targetUserIds = Array.isArray(data.userIds) ? data.userIds : (data.userId ? [data.userId] : []);
+      const targetEmails = Array.isArray(data.emails) ? data.emails : (data.email ? [data.email] : []);
+
+      const addedUsers = [];
+      const insertMember = db.prepare('INSERT OR IGNORE INTO community_members (room_id, user_id) VALUES (?, ?)');
+      for (const uid of targetUserIds) {
+        const u = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(String(uid).trim());
+        if (u) {
+          insertMember.run(roomId, u.id);
+          addedUsers.push(u);
+        }
+      }
+      for (const em of targetEmails) {
+        const cleanEm = String(em || '').toLowerCase().trim();
+        if (!cleanEm) continue;
+        const u = db.prepare('SELECT id, name, email FROM users WHERE LOWER(email) = ?').get(cleanEm);
+        if (u) {
+          insertMember.run(roomId, u.id);
+          if (!addedUsers.some(x => x.id === u.id)) addedUsers.push(u);
+        }
+      }
+
+      if (addedUsers.length === 0) {
+        return sendJSON(res, 404, { error: 'No matching SEN user account found for that email/selection.' });
+      }
+
+      let parts = [];
+      try { parts = JSON.parse(roomRow.participants || '[]'); } catch (e) {}
+      addedUsers.forEach(u => { if (!parts.includes(u.name)) parts.push(u.name); });
+      db.prepare('UPDATE communities SET participants = ? WHERE id = ?').run(JSON.stringify(parts), roomId);
+
+      const fullRoom = serializeCommunityRoom(db.prepare('SELECT * FROM communities WHERE id = ?').get(roomId));
+      pushWsToUserIds(addedUsers.map(u => u.id), { type: 'private_room_invited', room: fullRoom, invitedBy: authUser.name });
+
+      // Notify invited members
+      for (const u of addedUsers) {
+        try {
+          db.prepare(`
+            INSERT INTO notifications (id, user_id, title, body, category, action_tab, action_mode)
+            VALUES (?, ?, ?, ?, 'chat', 'discussions', 'live')
+          `).run(`notif-${crypto.randomUUID().slice(0, 8)}`, u.id, `Invited to Private Chat: ${fullRoom.name}`, `${authUser.name} added you to a live private chatroom.`);
+        } catch (nErr) {}
+      }
+
+      const updP = JSON.stringify({ type: 'room_members_updated', roomId, room: fullRoom });
+      wss.clients.forEach(c => { if (c.readyState === 1 && c._senRoomId === roomId) c.send(updP); });
+      return sendJSON(res, 200, { message: `Invited ${addedUsers.map(u => u.name).join(', ')} to live chat!`, room: fullRoom, added: addedUsers });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // DELETE /api/communities/:id/members/:userId — Remove member or leave private chatroom
+  const roomMemberDelMatch = pathname.match(/^\/api\/communities\/([^/]+)\/members\/([^/]+)$/);
+  if (req.method === 'DELETE' && roomMemberDelMatch) {
+    const roomId = decodeURIComponent(roomMemberDelMatch[1]);
+    const targetUid = decodeURIComponent(roomMemberDelMatch[2]);
+    const roomRow = db.prepare('SELECT * FROM communities WHERE id = ?').get(roomId);
+    if (!roomRow) return sendJSON(res, 404, { error: 'Chatroom not found' });
+    if (targetUid !== authUser.id && roomRow.created_by !== authUser.id && authUser.role !== 'Executive Director') {
+      return sendJSON(res, 403, { error: 'Only the room creator or Executive Director can remove members.' });
+    }
+    const targetUser = db.prepare('SELECT name FROM users WHERE id = ?').get(targetUid);
+    db.prepare('DELETE FROM community_members WHERE room_id = ? AND user_id = ?').run(roomId, targetUid);
+    if (targetUser) {
+      let parts = [];
+      try { parts = JSON.parse(roomRow.participants || '[]'); } catch (e) {}
+      parts = parts.filter(p => p !== targetUser.name);
+      db.prepare('UPDATE communities SET participants = ? WHERE id = ?').run(JSON.stringify(parts), roomId);
+    }
+    const fullRoom = serializeCommunityRoom(db.prepare('SELECT * FROM communities WHERE id = ?').get(roomId));
+    const updP = JSON.stringify({ type: 'room_members_updated', roomId, room: fullRoom });
+    wss.clients.forEach(c => { if (c.readyState === 1 && c._senRoomId === roomId) c.send(updP); });
+    return sendJSON(res, 200, { success: true, room: fullRoom });
   }
 
   if (req.method === 'POST' && pathname === '/api/communities') {
@@ -1967,32 +2139,58 @@ const server = http.createServer(async (req, res) => {
       if (typeof data.name !== 'string' || !data.name.trim()) return sendJSON(res, 400, { error: 'Room name is required' });
       if (data.name.trim().length > 120 || typeof data.topic !== 'undefined' && (typeof data.topic !== 'string' || data.topic.length > 500)) return sendJSON(res, 400, { error: 'Room details exceed the allowed length' });
       if (data.isPrivate && Array.isArray(data.invitedEmails) && data.invitedEmails.length > 50) return sendJSON(res, 400, { error: 'A private room can invite up to 50 members' });
+      const inviteCode = data.isPrivate ? ('SEN-' + crypto.randomBytes(3).toString('hex').toUpperCase()) : '';
       db.prepare(`
-        INSERT INTO communities (id, name, is_private, security_tag, topic, participants)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO communities (id, name, is_private, security_tag, topic, participants, invite_code, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
-        data.name,
+        data.name.trim(),
         data.isPrivate ? 1 : 0,
-        data.securityTag || (data.isPrivate ? 'Strict NDA' : 'Public'),
-        data.topic || '',
-        JSON.stringify([...new Set([...(data.isPrivate ? [] : Array.isArray(data.participants) ? data.participants : []), authUser.name])])
+        data.securityTag || (data.isPrivate ? 'Private Live Chat' : 'Public'),
+        (data.topic || '').trim(),
+        JSON.stringify([...new Set([...(data.isPrivate ? [] : Array.isArray(data.participants) ? data.participants : []), authUser.name])]),
+        inviteCode,
+        authUser.id
       );
+      const invitedUserIdsToNotify = [];
       if (data.isPrivate) {
-        db.prepare('INSERT INTO community_members (room_id, user_id) VALUES (?, ?)').run(id, authUser.id);
+        db.prepare('INSERT OR IGNORE INTO community_members (room_id, user_id) VALUES (?, ?)').run(id, authUser.id);
         const invitedEmails = Array.isArray(data.invitedEmails) ? data.invitedEmails : [];
+        const invitedUserIds = Array.isArray(data.invitedUserIds) ? data.invitedUserIds : [];
         const currentParticipants = [authUser.name];
         const insertMember = db.prepare('INSERT OR IGNORE INTO community_members (room_id, user_id) VALUES (?, ?)');
-        for (const email of invitedEmails) {
-          if (typeof email !== 'string') continue;
-          const member = db.prepare('SELECT id, name FROM users WHERE email = ?').get(email.toLowerCase().trim());
+        for (const uid of invitedUserIds) {
+          const member = db.prepare('SELECT id, name FROM users WHERE id = ?').get(String(uid).trim());
           if (!member) continue;
           insertMember.run(id, member.id);
           if (!currentParticipants.includes(member.name)) currentParticipants.push(member.name);
+          if (member.id !== authUser.id) invitedUserIdsToNotify.push(member.id);
+        }
+        for (const email of invitedEmails) {
+          if (typeof email !== 'string') continue;
+          const member = db.prepare('SELECT id, name FROM users WHERE LOWER(email) = ?').get(email.toLowerCase().trim());
+          if (!member) continue;
+          insertMember.run(id, member.id);
+          if (!currentParticipants.includes(member.name)) currentParticipants.push(member.name);
+          if (member.id !== authUser.id && !invitedUserIdsToNotify.includes(member.id)) invitedUserIdsToNotify.push(member.id);
         }
         db.prepare('UPDATE communities SET participants = ? WHERE id = ?').run(JSON.stringify(currentParticipants), id);
       }
-      return sendJSON(res, 201, { message: 'Room created', id });
+
+      const fullRoom = serializeCommunityRoom(db.prepare('SELECT * FROM communities WHERE id = ?').get(id));
+      if (data.isPrivate && invitedUserIdsToNotify.length > 0) {
+        pushWsToUserIds(invitedUserIdsToNotify, { type: 'private_room_invited', room: fullRoom, invitedBy: authUser.name });
+        for (const uid of invitedUserIdsToNotify) {
+          try {
+            db.prepare(`
+              INSERT INTO notifications (id, user_id, title, body, category, action_tab, action_mode)
+              VALUES (?, ?, ?, ?, 'chat', 'discussions', 'live')
+            `).run(`notif-${crypto.randomUUID().slice(0, 8)}`, uid, `New Private Chatroom: ${fullRoom.name}`, `${authUser.name} invited you to a live private chatroom.`);
+          } catch (nErr) {}
+        }
+      }
+      return sendJSON(res, 201, { message: 'Room created', id, inviteCode, room: fullRoom });
     } catch (err) {
       return sendJSON(res, err.statusCode || 500, { error: err.message });
     }
@@ -2175,6 +2373,7 @@ const server = http.createServer(async (req, res) => {
       // Broadcast to WebSocket clients in this room
       const sentMessage = {
         id,
+        userId: authUser.id,
         author: authUser.name,
         text: data.text.trim(),
         from: 'user',
@@ -3489,19 +3688,55 @@ wss.on('connection', (ws, req) => {
   if (!user) return ws.close(1008, 'Authentication required');
   ws._senUser = user;
   ws.send(JSON.stringify({ type: 'connection_ready', userId: user.id, role: user.role }));
+  function broadcastRoomPresence(roomId) {
+    if (!roomId) return;
+    const onlineMap = new Map();
+    wss.clients.forEach(c => {
+      if (c.readyState === 1 && c._senRoomId === roomId && c._senUser) {
+        onlineMap.set(c._senUser.id, c._senUser.name || 'Member');
+      }
+    });
+    const onlineUsers = Array.from(onlineMap.values());
+    const p = JSON.stringify({ type: 'room_presence', roomId, onlineCount: onlineUsers.length, onlineUsers });
+    wss.clients.forEach(c => {
+      if (c.readyState === 1 && c._senRoomId === roomId) {
+        try { c.send(p); } catch (e) {}
+      }
+    });
+  }
+
   ws.on('message', (raw) => {
     try {
       const msg = JSON.parse(raw.toString());
       if (msg.type === 'join' && msg.roomId) {
+        const prevRoom = ws._senRoomId;
         const room = db.prepare('SELECT is_private FROM communities WHERE id = ?').get(msg.roomId);
         if (!room || (room.is_private && user.role !== 'Executive Director' && !db.prepare('SELECT 1 FROM community_members WHERE room_id = ? AND user_id = ?').get(msg.roomId, user.id))) {
           ws.send(JSON.stringify({ type: 'error', error: 'Room access denied' }));
           ws._senRoomId = null;
+          if (prevRoom) broadcastRoomPresence(prevRoom);
           return;
         }
         ws._senRoomId = msg.roomId;
+        if (prevRoom && prevRoom !== msg.roomId) broadcastRoomPresence(prevRoom);
+        broadcastRoomPresence(msg.roomId);
       } else if (msg.type === 'leave') {
+        const prevRoom = ws._senRoomId;
         ws._senRoomId = null;
+        if (prevRoom) broadcastRoomPresence(prevRoom);
+      } else if (msg.type === 'typing' && msg.roomId && ws._senRoomId === msg.roomId) {
+        const tp = JSON.stringify({
+          type: 'room_typing',
+          roomId: msg.roomId,
+          userId: user.id,
+          userName: user.name || 'Member',
+          isTyping: Boolean(msg.isTyping)
+        });
+        wss.clients.forEach(c => {
+          if (c !== ws && c.readyState === 1 && c._senRoomId === msg.roomId) {
+            try { c.send(tp); } catch (e) {}
+          }
+        });
       } else if (msg.type === 'meeting_join' && msg.meetingId) {
         ws._senMeetingId = msg.meetingId;
         const joinP = JSON.stringify({
@@ -3543,6 +3778,11 @@ wss.on('connection', (ws, req) => {
         });
       }
     } catch (e) { /* ignore malformed control messages */ }
+  });
+  ws.on('close', () => {
+    const prevRoom = ws._senRoomId;
+    ws._senRoomId = null;
+    if (prevRoom) broadcastRoomPresence(prevRoom);
   });
   ws.on('error', (err) => console.error('WS error:', err.message));
 });
