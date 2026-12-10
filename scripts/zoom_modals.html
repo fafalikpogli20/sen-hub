@@ -1,0 +1,219 @@
+  <!-- ========================================================================
+       MODALS: SEN MEET & ZOOM CONFERENCES
+       ======================================================================== -->
+  
+  <!-- Modal: Join Meeting -->
+  <div class="modal" id="modal-zoom-join" role="dialog" aria-modal="true" aria-labelledby="modal-zoom-join-title">
+    <div class="modal-content" style="max-width: 440px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="width: 34px; height: 34px; border-radius: 10px; background: var(--zoom-blue); color: #fff; display: grid; place-items: center; font-size: 1.1rem;">
+            📹
+          </div>
+          <h3 class="modal-title" id="modal-zoom-join-title">Join Video Meeting</h3>
+        </div>
+        <button class="modal-close" data-close-modal type="button" aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="form-zoom-join-meeting">
+        <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+          <div class="form-group">
+            <label class="form-label" for="zoom-input-join-id">Meeting ID or Personal Link *</label>
+            <input type="text" id="zoom-input-join-id" class="form-input" placeholder="e.g. 849 2039 1102 or meet-exec-board" required />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="zoom-input-join-name">Your Display Name *</label>
+            <input type="text" id="zoom-input-join-name" class="form-input" placeholder="e.g. Alex Rivera" value="Alex Rivera" required />
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 12px; background: var(--bg-subtle); border-radius: var(--radius-md); border: 1px solid var(--border-color);">
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.78rem; font-weight: 600; cursor: pointer;">
+              <input type="checkbox" id="zoom-check-no-audio" />
+              <span>Do not connect to audio</span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.78rem; font-weight: 600; cursor: pointer;">
+              <input type="checkbox" id="zoom-check-no-video" />
+              <span>Turn off my video</span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button type="button" class="btn-secondary" data-close-modal>Cancel</button>
+          <button type="submit" class="btn-primary" style="background: var(--zoom-blue);">Join Meeting</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Schedule Meeting -->
+  <div class="modal" id="modal-zoom-schedule" role="dialog" aria-modal="true" aria-labelledby="modal-zoom-schedule-title">
+    <div class="modal-content" style="max-width: 540px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #0284c7, #0e72ed); color: #fff; display: grid; place-items: center; font-size: 1.1rem;">
+            📅
+          </div>
+          <h3 class="modal-title" id="modal-zoom-schedule-title">Schedule Video Meeting</h3>
+        </div>
+        <button class="modal-close" data-close-modal type="button" aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="form-zoom-schedule-meeting">
+        <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px; max-height: 70vh; overflow-y: auto;">
+          <div class="form-group">
+            <label class="form-label" for="zoom-sched-topic">Meeting Topic *</label>
+            <input type="text" id="zoom-sched-topic" class="form-input" placeholder="e.g. Q4 Executive Strategy & Infrastructure Sync" value="Executive Boardroom: Q3 Financial & Equity Milestones" required />
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+            <div class="form-group">
+              <label class="form-label" for="zoom-sched-date">Date *</label>
+              <input type="date" id="zoom-sched-date" class="form-input" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="zoom-sched-time">Start Time *</label>
+              <input type="text" id="zoom-sched-time" class="form-input" placeholder="e.g. 10:30 AM" value="10:30 AM" required />
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+            <div class="form-group">
+              <label class="form-label" for="zoom-sched-duration">Duration</label>
+              <select id="zoom-sched-duration" class="form-input">
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+                <option value="45" selected>45 minutes</option>
+                <option value="60">1 hour</option>
+                <option value="90">1.5 hours</option>
+                <option value="120">2 hours</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="zoom-sched-passcode">Security Passcode</label>
+              <input type="text" id="zoom-sched-passcode" class="form-input" placeholder="6-digit passcode" value="492018" />
+            </div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--bg-subtle); border-radius: var(--radius-md); border: 1px solid var(--border-color);">
+            <span style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Security & Video Settings</span>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.78rem; font-weight: 600; cursor: pointer;">
+              <input type="checkbox" id="zoom-sched-check-waiting-room" checked />
+              <span>Enable Waiting Room (admit attendees upon arrival)</span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.78rem; font-weight: 600; cursor: pointer;">
+              <input type="checkbox" id="zoom-sched-check-sync-cal" checked />
+              <span>Sync with SEN Business Calendar (auto-creates appointment)</span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.78rem; font-weight: 600; cursor: pointer;">
+              <input type="checkbox" id="zoom-sched-check-share-chat" checked />
+              <span>Post invitation card to Executive Boardroom discussion</span>
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="zoom-sched-notes">Meeting Notes & Agenda</label>
+            <textarea id="zoom-sched-notes" class="form-input" style="height: 80px; resize: none;" placeholder="Session objectives, review items, deliverables..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button type="button" class="btn-secondary" data-close-modal>Cancel</button>
+          <button type="submit" class="btn-primary" style="background: var(--zoom-blue);">Schedule Meeting</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Quick Invite Partners -->
+  <div class="modal" id="modal-zoom-invite" role="dialog" aria-modal="true" aria-labelledby="modal-zoom-invite-title">
+    <div class="modal-content" style="max-width: 500px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="width: 34px; height: 34px; border-radius: 10px; background: var(--zoom-blue); color: #fff; display: grid; place-items: center; font-size: 1.1rem;">
+            👥
+          </div>
+          <h3 class="modal-title" id="modal-zoom-invite-title">Invite Attendees &amp; Partners</h3>
+        </div>
+        <button class="modal-close" data-close-modal type="button" aria-label="Close dialog">&times;</button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+        <span style="font-size: 0.78rem; color: var(--text-muted);">Invite network partners directly to the active SEN Meet room or copy the formatted meeting invitation.</span>
+        
+        <!-- Formatted Invitation Text Box -->
+        <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px; font-family: monospace; font-size: 0.75rem; line-height: 1.45; color: var(--text-main); white-space: pre-wrap;" id="zoom-invite-snippet-preview">
+Alex Rivera is inviting you to a scheduled SEN Video Meeting.
+
+Topic: Executive Boardroom: Q3 Financial & Equity Milestones
+Time: Nov 30, 2026 10:30 AM Universal
+
+Join SEN Video Meeting
+https://sen.network/meet/84920391102
+
+Meeting ID: 849 2039 1102
+Passcode: 492018
+        </div>
+
+        <button type="button" class="btn-primary" id="btn-zoom-copy-snippet" style="background: var(--zoom-blue); width: 100%;">
+          <span>📋 Copy Meeting Invitation</span>
+        </button>
+
+        <span style="font-size: 0.74rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-top: 4px;">SEN Directory Partners</span>
+        <div id="zoom-invite-partners-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 180px; overflow-y: auto;">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end;">
+        <button type="button" class="btn-secondary" data-close-modal>Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Meeting Security Popover / Dialog -->
+  <div class="modal" id="modal-zoom-security" role="dialog" aria-modal="true" aria-labelledby="modal-zoom-sec-title">
+    <div class="modal-content" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-zoom-sec-title">Meeting Security Controls</h3>
+        <button class="modal-close" data-close-modal type="button">&times;</button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px; font-size: 0.82rem;">
+        <label style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--bg-subtle); border-radius: 8px; cursor: pointer;">
+          <span>🔒 Lock Meeting</span>
+          <input type="checkbox" id="zoom-sec-lock" />
+        </label>
+        <label style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--bg-subtle); border-radius: 8px; cursor: pointer;">
+          <span>🚪 Enable Waiting Room</span>
+          <input type="checkbox" id="zoom-sec-waiting" checked />
+        </label>
+        <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase; margin-top: 4px;">Allow participants to:</div>
+        <label style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--bg-subtle); border-radius: 8px; cursor: pointer;">
+          <span>🖥️ Share Screen</span>
+          <input type="checkbox" id="zoom-sec-share" checked />
+        </label>
+        <label style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--bg-subtle); border-radius: 8px; cursor: pointer;">
+          <span>💬 Chat</span>
+          <input type="checkbox" id="zoom-sec-chat" checked />
+        </label>
+        <label style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--bg-subtle); border-radius: 8px; cursor: pointer;">
+          <span>🎙️ Unmute Themselves</span>
+          <input type="checkbox" id="zoom-sec-unmute" checked />
+        </label>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end;">
+        <button type="button" class="btn-primary" data-close-modal style="background: var(--zoom-blue);">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Picture-in-Picture Mini Widget -->
+  <div class="zoom-pip-widget" id="zoom-pip-widget" title="Click to maximize video meeting">
+    <div class="zoom-pip-header">
+      <span id="zoom-pip-topic" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px;">SEN Meet (Live Call)</span>
+      <button type="button" id="btn-zoom-pip-close" style="background: transparent; border: none; color: #fff; font-size: 1rem; cursor: pointer; line-height: 1;">&times;</button>
+    </div>
+    <div class="zoom-pip-video-wrap">
+      <video id="zoom-pip-video" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: cover;"></video>
+      <div id="zoom-pip-avatar" style="font-size: 1.6rem; font-weight: 800; color: #fff;">AR</div>
+    </div>
+    <div style="padding: 6px 12px; background: #181d27; display: flex; align-items: center; justify-content: space-between;">
+      <span id="zoom-pip-mic-icon" style="font-size: 0.82rem;">🎙️</span>
+      <span style="font-size: 0.72rem; color: #38bdf8; font-weight: 700;">Click to return &nearr;</span>
+    </div>
+  </div>

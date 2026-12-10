@@ -1,0 +1,17 @@
+node_modules/
+android-build/
+
+# SQLite database and sidecar files
+sen.db*
+
+# Temporary and editor swap files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.#*
+.~lock.*#
+*.bak
+*.orig
+*.rej

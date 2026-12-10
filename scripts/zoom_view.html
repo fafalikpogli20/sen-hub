@@ -1,0 +1,530 @@
+          <!-- ================================================================
+               VIEW 12: SEN MEET & VIDEO CONFERENCES (ZOOM REPLICA MODULE)
+               ================================================================ -->
+          <section class="page-view" id="view-meetings">
+            
+            <!-- A. ZOOM LAUNCHPAD & HUB DASHBOARD -->
+            <div id="zoom-dashboard-view" class="zoom-hub-container">
+              
+              <!-- Top Hero Ribbon -->
+              <div class="zoom-hero-ribbon">
+                <div class="zoom-hero-left">
+                  <div class="zoom-brand-icon">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.934a.5.5 0 0 0-.777-.416L16 11"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg>
+                  </div>
+                  <div>
+                    <h2 class="zoom-hero-title">
+                      <span>SEN Meet</span>
+                      <span class="badge" style="background: rgba(14, 114, 237, 0.18); color: var(--zoom-blue); font-size: 0.72rem; font-weight: 800;">⚡ Enterprise Video HD</span>
+                    </h2>
+                    <p class="zoom-hero-subtitle">High-fidelity corporate video conferencing, screen sharing, real-time escrow deliberations, and board meetings.</p>
+                  </div>
+                </div>
+
+                <!-- Clock & Personal Meeting ID -->
+                <div class="zoom-clock-pmi-card">
+                  <div>
+                    <div class="zoom-clock-display" id="zoom-live-clock">10:45 AM</div>
+                    <div class="zoom-date-display" id="zoom-live-date">Sunday, Nov 29, 2026</div>
+                  </div>
+                  <div class="zoom-pmi-meta">
+                    <span class="zoom-pmi-label">Personal Meeting ID (PMI)</span>
+                    <span class="zoom-pmi-val" id="zoom-display-pmi">849 2039 1102</span>
+                    <button type="button" class="btn-copy-pmi" id="btn-copy-my-pmi" style="background: transparent; border: none; color: var(--zoom-blue); font-size: 0.7rem; font-weight: 700; cursor: pointer; padding: 0; text-align: left; margin-top: 2px;">
+                      📋 Copy Personal Link
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 4 Iconic Zoom Action Tiles Grid -->
+              <div class="zoom-action-tiles-grid">
+                <!-- 1. New Meeting (Orange) -->
+                <div class="zoom-action-tile zoom-tile-new" id="zoom-tile-btn-new">
+                  <div class="zoom-tile-icon-box">
+                    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.934a.5.5 0 0 0-.777-.416L16 11"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg>
+                  </div>
+                  <h3 class="zoom-tile-title">New Meeting</h3>
+                  <p class="zoom-tile-desc">Start an instant HD video conference with camera and mic</p>
+                </div>
+
+                <!-- 2. Join Meeting (Blue) -->
+                <div class="zoom-action-tile zoom-tile-join" id="zoom-tile-btn-join">
+                  <div class="zoom-tile-icon-box">
+                    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+                  </div>
+                  <h3 class="zoom-tile-title">Join</h3>
+                  <p class="zoom-tile-desc">Enter Meeting ID or personal conference link</p>
+                </div>
+
+                <!-- 3. Schedule Meeting (Cyan) -->
+                <div class="zoom-action-tile zoom-tile-schedule" id="zoom-tile-btn-schedule">
+                  <div class="zoom-tile-icon-box">
+                    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="m9 16 2 2 4-4"/></svg>
+                  </div>
+                  <h3 class="zoom-tile-title">Schedule</h3>
+                  <p class="zoom-tile-desc">Plan future meetings, set passcodes, and sync to Calendar</p>
+                </div>
+
+                <!-- 4. Share Screen (Green) -->
+                <div class="zoom-action-tile zoom-tile-share" id="zoom-tile-btn-share">
+                  <div class="zoom-tile-icon-box">
+                    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><path d="m12 7-3 3h6z"/></svg>
+                  </div>
+                  <h3 class="zoom-tile-title">Share Screen</h3>
+                  <p class="zoom-tile-desc">Directly share desktop screen or application window</p>
+                </div>
+              </div>
+
+              <!-- Meeting Lists & Tabs -->
+              <div class="zoom-tabs-header">
+                <div class="zoom-tabs-group">
+                  <button type="button" class="zoom-tab-btn active" id="tab-btn-upcoming-meetings">
+                    <span>Upcoming Meetings</span>
+                    <span class="badge" id="zoom-badge-upcoming-count" style="background: rgba(14, 114, 237, 0.2); color: var(--zoom-blue); font-size: 0.72rem;">3</span>
+                  </button>
+                  <button type="button" class="zoom-tab-btn" id="tab-btn-recorded-meetings">
+                    <span>Recorded Sessions</span>
+                    <span class="badge" style="background: var(--bg-muted); color: var(--text-muted); font-size: 0.72rem;">2</span>
+                  </button>
+                  <button type="button" class="zoom-tab-btn" id="tab-btn-zoom-settings">
+                    <span>Audio &amp; Video Test</span>
+                  </button>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <button type="button" class="btn-secondary" id="btn-zoom-quick-invite" style="padding: 7px 14px; font-size: 0.78rem;">
+                    <span>👥 Quick Invite Partners</span>
+                  </button>
+                  <button type="button" class="btn-primary" id="btn-zoom-schedule-header" style="background: var(--zoom-blue); padding: 7px 16px; font-size: 0.78rem;">
+                    <span>+ Schedule Meeting</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- List Container: Upcoming Meetings -->
+              <div id="zoom-panel-upcoming" style="display: flex; flex-direction: column; gap: 12px;">
+                <!-- Dynamically rendered via renderMeetingsList() -->
+              </div>
+
+              <!-- List Container: Recordings -->
+              <div id="zoom-panel-recordings" style="display: none; flex-direction: column; gap: 12px;">
+                <div class="zoom-meeting-card">
+                  <div class="zoom-card-left">
+                    <div class="zoom-date-badge" style="background: rgba(224, 40, 40, 0.1); color: var(--zoom-red); border-color: rgba(224, 40, 40, 0.25);">
+                      <span class="day-num">27</span>
+                      <span class="day-mon">NOV</span>
+                    </div>
+                    <div>
+                      <h4 class="zoom-card-topic">SEN Q4 Commercial RFP Consortium Allocation Recording</h4>
+                      <div class="zoom-card-meta">
+                        <span>⏱️ 54 mins</span>
+                        <span>📁 480 MB (Cloud HD)</span>
+                        <span>👤 Host: Alex Rivera</span>
+                        <span>👥 6 Participants</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="zoom-card-actions">
+                    <button type="button" class="btn-secondary" onclick="showToast('Loading cloud recording playback...')" style="padding: 7px 14px; font-size: 0.78rem;">
+                      <span>▶️ Play Recording</span>
+                    </button>
+                    <button type="button" class="btn-secondary" onclick="showToast('Cloud MP4 link copied to clipboard!')" style="padding: 7px 14px; font-size: 0.78rem;">
+                      <span>🔗 Copy Link</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="zoom-meeting-card">
+                  <div class="zoom-card-left">
+                    <div class="zoom-date-badge" style="background: rgba(224, 40, 40, 0.1); color: var(--zoom-red); border-color: rgba(224, 40, 40, 0.25);">
+                      <span class="day-num">25</span>
+                      <span class="day-mon">NOV</span>
+                    </div>
+                    <div>
+                      <h4 class="zoom-card-topic">FinSignal Smart Escrow Dispute Protocol Walkthrough</h4>
+                      <div class="zoom-card-meta">
+                        <span>⏱️ 41 mins</span>
+                        <span>📁 365 MB</span>
+                        <span>👤 Host: Liam Koster</span>
+                        <span>👥 4 Participants</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="zoom-card-actions">
+                    <button type="button" class="btn-secondary" onclick="showToast('Loading cloud recording playback...')" style="padding: 7px 14px; font-size: 0.78rem;">
+                      <span>▶️ Play Recording</span>
+                    </button>
+                    <button type="button" class="btn-secondary" onclick="showToast('Cloud MP4 link copied to clipboard!')" style="padding: 7px 14px; font-size: 0.78rem;">
+                      <span>🔗 Copy Link</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- List Container: Video & Audio Test -->
+              <div id="zoom-panel-settings" style="display: none; flex-direction: column; gap: 18px;">
+                <div class="settings-card" style="padding: 24px;">
+                  <h3 style="margin: 0 0 16px 0; font-size: 1.1rem; color: var(--text-main);">Camera &amp; Microphone Pre-Flight Diagnostics</h3>
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                    <div>
+                      <label style="font-size: 0.8rem; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 6px;">Camera Source</label>
+                      <select id="zoom-select-test-camera" class="form-input" style="width: 100%; margin-bottom: 12px;">
+                        <option value="default">Integrated HD Camera (Front Facing)</option>
+                        <option value="virtual">SEN Virtual Studio HD</option>
+                      </select>
+                      <div style="aspect-ratio: 16/9; background: #000; border-radius: 12px; overflow: hidden; display: flex; align-items: center; justify-content: center; position: relative;">
+                        <video id="zoom-test-video-preview" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: cover;"></video>
+                        <div id="zoom-test-video-fallback" style="color: #64748b; font-size: 0.8rem; text-align: center; padding: 20px;">
+                          📷 Click "Test Camera" to preview feed
+                        </div>
+                      </div>
+                      <button type="button" class="btn-secondary" id="btn-zoom-test-cam" style="margin-top: 10px; width: 100%;">
+                        <span>Test Camera</span>
+                      </button>
+                    </div>
+
+                    <div>
+                      <label style="font-size: 0.8rem; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 6px;">Microphone Input</label>
+                      <select id="zoom-select-test-mic" class="form-input" style="width: 100%; margin-bottom: 12px;">
+                        <option value="default">Default Built-in Microphone Array</option>
+                        <option value="headset">Studio Noise-Canceling Microphone</option>
+                      </select>
+                      <div style="padding: 20px; background: var(--bg-subtle); border-radius: 12px; border: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 10px;">
+                        <span style="font-size: 0.78rem; font-weight: 700;">Input Level Meter:</span>
+                        <div style="width: 100%; height: 12px; background: rgba(0,0,0,0.2); border-radius: 6px; overflow: hidden;">
+                          <div id="zoom-test-mic-level-bar" style="width: 65%; height: 100%; background: linear-gradient(90deg, #10b981 0%, #f59e0b 80%, #ef4444 100%); transition: width 0.1s;"></div>
+                        </div>
+                        <span style="font-size: 0.72rem; color: var(--text-muted);">Speak into your microphone to verify audio pickup levels.</span>
+                      </div>
+                      <button type="button" class="btn-secondary" id="btn-zoom-test-mic" style="margin-top: 10px; width: 100%;">
+                        <span>Test Microphone &amp; Speakers</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            <!-- B. ACTIVE ZOOM VIDEO CONFERENCE ROOM (FULL REPLICA) -->
+            <div id="zoom-meeting-room" class="zoom-meeting-room">
+              
+              <!-- Room Top Bar -->
+              <div class="zoom-room-header">
+                <div class="zoom-header-left">
+                  <!-- Security Shield & Info -->
+                  <div class="zoom-shield-badge" id="zoom-header-shield" title="Meeting Details & Security">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <span>Meeting Info 🔒</span>
+                  </div>
+
+                  <!-- REC Pill -->
+                  <div class="zoom-rec-indicator" id="zoom-header-rec">
+                    <span class="zoom-rec-dot"></span>
+                    <span id="zoom-rec-timer-text">REC 00:04:12</span>
+                  </div>
+
+                  <!-- Meeting Topic Title -->
+                  <span class="zoom-room-title" id="zoom-current-topic">Executive Boardroom: Q3 Financial &amp; Equity Milestones</span>
+                </div>
+
+                <!-- View Switcher & Screen Controls -->
+                <div class="zoom-header-right">
+                  <button type="button" class="zoom-header-btn" id="btn-zoom-view-mode">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+                    <span id="zoom-view-mode-label">Gallery View</span>
+                  </button>
+                  <button type="button" class="zoom-header-btn" id="btn-zoom-toggle-fullscreen" title="Full Screen">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                    <span>Full Screen</span>
+                  </button>
+                  <button type="button" class="zoom-header-btn" id="btn-zoom-minimize-pip" title="Minimize to Floating PiP (Browse SEN)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><rect width="6" height="5" x="13" y="14" rx="1"/></svg>
+                    <span>Minimize</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Main Video Stage & Canvas -->
+              <div class="zoom-stage-container">
+                <div class="zoom-video-stage" id="zoom-video-stage">
+                  
+                  <!-- Screen Share Banner (Visible when sharing) -->
+                  <div class="zoom-screenshare-banner" id="zoom-screenshare-banner" style="display: none;">
+                    <span>🖥️ You are sharing your screen with all participants</span>
+                    <button type="button" class="btn-stop-share" id="btn-zoom-stop-screenshare">Stop Share</button>
+                  </div>
+
+                  <!-- Dynamic Video Grid -->
+                  <div class="zoom-grid tiles-4" id="zoom-video-grid">
+                    
+                    <!-- Tile 1: Local User Video Tile -->
+                    <div class="zoom-video-tile speaking" id="zoom-tile-local">
+                      <video id="zoom-local-video" autoplay playsinline muted></video>
+                      <div class="zoom-tile-avatar-wrap" id="zoom-local-avatar" style="display: none;">
+                        <div class="zoom-tile-avatar">AR</div>
+                        <div class="zoom-sound-wave">
+                          <span class="zoom-wave-bar"></span>
+                          <span class="zoom-wave-bar"></span>
+                          <span class="zoom-wave-bar"></span>
+                          <span class="zoom-wave-bar"></span>
+                        </div>
+                      </div>
+                      <div class="zoom-hand-pill" id="zoom-local-hand-pill" style="display: none;">
+                        <span>✋ Hand Raised</span>
+                      </div>
+                      <div class="zoom-tile-tag">
+                        <span id="zoom-local-tag-mic">🎙️</span>
+                        <span id="zoom-local-tag-name">You (Host)</span>
+                      </div>
+                    </div>
+
+                    <!-- Tile 2: Remote Participant (Mateo Cruz) -->
+                    <div class="zoom-video-tile" id="zoom-tile-mateo">
+                      <div class="zoom-tile-avatar-wrap">
+                        <div class="zoom-tile-avatar" style="background: linear-gradient(135deg, #059669 0%, #065f46 100%);">MC</div>
+                        <div class="zoom-sound-wave">
+                          <span class="zoom-wave-bar"></span>
+                          <span class="zoom-wave-bar"></span>
+                          <span class="zoom-wave-bar"></span>
+                          <span class="zoom-wave-bar"></span>
+                        </div>
+                      </div>
+                      <div class="zoom-tile-tag">
+                        <span>🎙️</span>
+                        <span>Mateo Cruz (Signal Works)</span>
+                      </div>
+                    </div>
+
+                    <!-- Tile 3: Remote Participant (Nia Carter) -->
+                    <div class="zoom-video-tile speaking" id="zoom-tile-nia">
+                      <div class="zoom-tile-avatar-wrap">
+                        <div class="zoom-tile-avatar" style="background: linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%);">NC</div>
+                        <div class="zoom-sound-wave">
+                          <span class="zoom-wave-bar" style="animation-duration: 0.6s;"></span>
+                          <span class="zoom-wave-bar" style="animation-duration: 0.8s;"></span>
+                          <span class="zoom-wave-bar" style="animation-duration: 0.5s;"></span>
+                          <span class="zoom-wave-bar" style="animation-duration: 0.7s;"></span>
+                        </div>
+                      </div>
+                      <div class="zoom-tile-tag">
+                        <span>🎙️</span>
+                        <span>Nia Carter (Bright Ledger)</span>
+                      </div>
+                    </div>
+
+                    <!-- Tile 4: Remote Participant (Elena Rostova) -->
+                    <div class="zoom-video-tile" id="zoom-tile-elena">
+                      <div class="zoom-tile-avatar-wrap">
+                        <div class="zoom-tile-avatar" style="background: linear-gradient(135deg, #db2777 0%, #9d174d 100%);">ER</div>
+                        <div class="zoom-sound-wave">
+                          <span class="zoom-wave-bar"></span>
+                          <span class="zoom-wave-bar"></span>
+                          <span class="zoom-wave-bar"></span>
+                          <span class="zoom-wave-bar"></span>
+                        </div>
+                      </div>
+                      <div class="zoom-tile-tag">
+                        <span>🎙️</span>
+                        <span>Elena Rostova (Studio Frame)</span>
+                      </div>
+                    </div>
+
+                  </div>
+
+                  <!-- Container for Floating Reaction Emojis -->
+                  <div id="zoom-reactions-floating-container" style="position: absolute; inset: 0; pointer-events: none; overflow: hidden;"></div>
+
+                </div>
+
+                <!-- Slide-out Side Drawer: Participants -->
+                <div class="zoom-side-drawer" id="zoom-drawer-participants">
+                  <div class="zoom-drawer-header">
+                    <h3 class="zoom-drawer-title">Participants (<span id="zoom-drawer-count">4</span>)</h3>
+                    <button type="button" class="zoom-drawer-close" data-close-drawer="participants">&times;</button>
+                  </div>
+                  <div class="zoom-drawer-content" id="zoom-participants-list">
+                    <div class="zoom-participant-item">
+                      <div class="zoom-participant-info">
+                        <div class="zoom-p-avatar">AR</div>
+                        <div>
+                          <div style="font-weight: 700; font-size: 0.82rem; color: #fff;">You (Host, me)</div>
+                          <div style="font-size: 0.68rem; color: #94a3b8;">Alex Rivera &bull; Executive</div>
+                        </div>
+                      </div>
+                      <div style="font-size: 0.85rem;">🎙️ 📹</div>
+                    </div>
+
+                    <div class="zoom-participant-item">
+                      <div class="zoom-participant-info">
+                        <div class="zoom-p-avatar" style="background: #059669;">MC</div>
+                        <div>
+                          <div style="font-weight: 700; font-size: 0.82rem; color: #fff;">Mateo Cruz</div>
+                          <div style="font-size: 0.68rem; color: #94a3b8;">Signal Works &bull; Tech Lead</div>
+                        </div>
+                      </div>
+                      <div style="font-size: 0.85rem;">🎙️ 📹</div>
+                    </div>
+
+                    <div class="zoom-participant-item">
+                      <div class="zoom-participant-info">
+                        <div class="zoom-p-avatar" style="background: #7c3aed;">NC</div>
+                        <div>
+                          <div style="font-weight: 700; font-size: 0.82rem; color: #fff;">Nia Carter</div>
+                          <div style="font-size: 0.68rem; color: #94a3b8;">Bright Ledger &bull; Partner</div>
+                        </div>
+                      </div>
+                      <div style="font-size: 0.85rem;">🎙️ 📹</div>
+                    </div>
+
+                    <div class="zoom-participant-item">
+                      <div class="zoom-participant-info">
+                        <div class="zoom-p-avatar" style="background: #db2777;">ER</div>
+                        <div>
+                          <div style="font-weight: 700; font-size: 0.82rem; color: #fff;">Elena Rostova</div>
+                          <div style="font-size: 0.68rem; color: #94a3b8;">Studio Frame &bull; Design</div>
+                        </div>
+                      </div>
+                      <div style="font-size: 0.85rem;">🎙️ 📹</div>
+                    </div>
+                  </div>
+                  <div style="padding: 12px 16px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; gap: 8px;">
+                    <button type="button" class="btn-secondary" id="btn-zoom-mute-all" style="flex: 1; padding: 7px; font-size: 0.74rem;">Mute All</button>
+                    <button type="button" class="btn-primary" id="btn-zoom-invite-drawer" style="flex: 1; padding: 7px; font-size: 0.74rem; background: var(--zoom-blue);">+ Invite</button>
+                  </div>
+                </div>
+
+                <!-- Slide-out Side Drawer: Chat -->
+                <div class="zoom-side-drawer" id="zoom-drawer-chat">
+                  <div class="zoom-drawer-header">
+                    <h3 class="zoom-drawer-title">Meeting Chat</h3>
+                    <button type="button" class="zoom-drawer-close" data-close-drawer="chat">&times;</button>
+                  </div>
+                  <div class="zoom-drawer-content" id="zoom-chat-messages" style="gap: 10px;">
+                    <div style="background: rgba(255,255,255,0.05); padding: 8px 12px; border-radius: 8px; font-size: 0.78rem;">
+                      <div style="display: flex; justify-content: space-between; color: #94a3b8; font-size: 0.68rem; margin-bottom: 2px;">
+                        <span style="font-weight: 700; color: #38bdf8;">Nia Carter</span>
+                        <span>10:32 AM</span>
+                      </div>
+                      <div>Uploaded the Q3 escrow milestone release numbers into the shared drive.</div>
+                    </div>
+                    <div style="background: rgba(255,255,255,0.05); padding: 8px 12px; border-radius: 8px; font-size: 0.78rem;">
+                      <div style="display: flex; justify-content: space-between; color: #94a3b8; font-size: 0.68rem; margin-bottom: 2px;">
+                        <span style="font-weight: 700; color: #34d399;">Mateo Cruz</span>
+                        <span>10:34 AM</span>
+                      </div>
+                      <div>Infrastructure scaling pipeline is green. Verified multi-cloud redundancy.</div>
+                    </div>
+                  </div>
+                  <div style="padding: 12px 16px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; flex-direction: column; gap: 8px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.7rem; color: #94a3b8;">
+                      <span>Send to: <strong style="color: #38bdf8;">Everyone</strong></span>
+                    </div>
+                    <form id="form-zoom-send-chat" style="display: flex; gap: 8px;">
+                      <input type="text" id="input-zoom-chat-msg" class="form-input" placeholder="Type message to meeting..." style="flex: 1; font-size: 0.78rem; padding: 7px 12px;" required />
+                      <button type="submit" class="btn-primary" style="background: var(--zoom-blue); padding: 7px 14px; font-size: 0.78rem;">Send</button>
+                    </form>
+                  </div>
+                </div>
+
+                <!-- Slide-out Side Drawer: Notes & Agenda -->
+                <div class="zoom-side-drawer" id="zoom-drawer-notes">
+                  <div class="zoom-drawer-header">
+                    <h3 class="zoom-drawer-title">Meeting Notes &amp; Agenda</h3>
+                    <button type="button" class="zoom-drawer-close" data-close-drawer="notes">&times;</button>
+                  </div>
+                  <div class="zoom-drawer-content">
+                    <span style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; font-weight: 700;">Live Session Minutes</span>
+                    <textarea id="textarea-zoom-live-notes" class="form-input" style="width: 100%; height: 260px; font-family: monospace; font-size: 0.78rem; line-height: 1.5; resize: none; background: rgba(0,0,0,0.3);" placeholder="- Review Q3 Financial Milestones
+- Escrow dispute resolution SLA confirmation
+- Authorize contractor payout tranche #2 ($38,000)
+- Partner equity allocation updates..."></textarea>
+                    <div style="display: flex; gap: 8px; margin-top: 8px;">
+                      <button type="button" class="btn-secondary" id="btn-zoom-save-notes-cal" style="flex: 1; font-size: 0.74rem;">📅 Save to Calendar</button>
+                      <button type="button" class="btn-secondary" id="btn-zoom-copy-notes" style="flex: 1; font-size: 0.74rem;">📋 Copy Notes</button>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+
+              <!-- Reactions Popover (Floating above bottom bar) -->
+              <div class="zoom-reactions-popover" id="zoom-reactions-popover">
+                <button type="button" class="zoom-emoji-btn" data-reaction="👏" title="Applause">👏</button>
+                <button type="button" class="zoom-emoji-btn" data-reaction="👍" title="Thumbs Up">👍</button>
+                <button type="button" class="zoom-emoji-btn" data-reaction="❤️" title="Heart">❤️</button>
+                <button type="button" class="zoom-emoji-btn" data-reaction="😆" title="Laugh">😆</button>
+                <button type="button" class="zoom-emoji-btn" data-reaction="😮" title="Wow">😮</button>
+                <button type="button" class="zoom-emoji-btn" data-reaction="🎉" title="Tada">🎉</button>
+                <button type="button" class="zoom-btn-raise-hand" id="btn-zoom-popover-hand">
+                  <span>✋ Raise Hand</span>
+                </button>
+              </div>
+
+              <!-- Iconic Zoom Bottom Control Bar -->
+              <div class="zoom-control-bar">
+                
+                <!-- Left Controls: Mic & Camera -->
+                <div class="zoom-controls-left">
+                  <button type="button" class="zoom-btn-tool" id="btn-zoom-toggle-mute" title="Mute/Unmute (Alt+A)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+                    <span id="zoom-label-mute">Mute</span>
+                  </button>
+
+                  <button type="button" class="zoom-btn-tool" id="btn-zoom-toggle-video" title="Start/Stop Video (Alt+V)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.934a.5.5 0 0 0-.777-.416L16 11"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg>
+                    <span id="zoom-label-video">Stop Video</span>
+                  </button>
+                </div>
+
+                <!-- Center Controls: Security, Participants, Chat, Share, Record, Reactions, Notes -->
+                <div class="zoom-controls-center">
+                  <button type="button" class="zoom-btn-tool" id="btn-zoom-security" title="Security Settings">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <span>Security</span>
+                  </button>
+
+                  <button type="button" class="zoom-btn-tool" id="btn-zoom-toggle-participants" title="Participants">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <span>Participants</span>
+                    <span class="zoom-badge-bubble" id="zoom-badge-participants">4</span>
+                  </button>
+
+                  <button type="button" class="zoom-btn-tool" id="btn-zoom-toggle-chat" title="Chat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    <span>Chat</span>
+                    <span class="zoom-badge-bubble" id="zoom-badge-chat">2</span>
+                  </button>
+
+                  <button type="button" class="zoom-btn-tool btn-share-screen" id="btn-zoom-toggle-screenshare" title="Share Screen (Alt+S)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><path d="m12 7-3 3h6z"/></svg>
+                    <span>Share Screen</span>
+                  </button>
+
+                  <button type="button" class="zoom-btn-tool" id="btn-zoom-toggle-record" title="Record Meeting">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>
+                    <span id="zoom-label-record">Record</span>
+                  </button>
+
+                  <button type="button" class="zoom-btn-tool" id="btn-zoom-toggle-reactions" title="Reactions">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+                    <span>Reactions</span>
+                  </button>
+
+                  <button type="button" class="zoom-btn-tool" id="btn-zoom-toggle-notes" title="Meeting Notes & Minutes">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
+                    <span>Notes</span>
+                  </button>
+                </div>
+
+                <!-- Right Controls: End Meeting -->
+                <div class="zoom-controls-right">
+                  <button type="button" class="btn-end-meeting" id="btn-zoom-end-meeting">End Meeting</button>
+                </div>
+
+              </div>
+
+            </div>
+
+          </section>
