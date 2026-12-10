@@ -1,9 +1,11 @@
 // db.js - SQLite Database Initialization & Helper for SEN Hub
 const { DatabaseSync } = require('node:sqlite');
+const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
 const dbPath = process.env.DB_PATH || path.join(__dirname, 'sen.db');
+fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 const db = new DatabaseSync(dbPath);
 
 // Enable WAL mode and foreign keys for high performance

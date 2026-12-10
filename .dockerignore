@@ -1,0 +1,12 @@
+node_modules
+android-build
+.git
+.maximo-build
+output
+scratch
+scripts
+sen.db*
+*.apk
+*.idsig
+*.docx
+*.log

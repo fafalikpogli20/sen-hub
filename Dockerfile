@@ -8,7 +8,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
+# Copy backend, frontend, logos, and background assets
 COPY db.js server.js index.html ./
+COPY sen-logo.svg sen-icon.svg ./
+COPY bg-executive-teal.jpg bg-minimal-slate.jpg corporate-bg.jpg ./
 
 EXPOSE 3000
 
