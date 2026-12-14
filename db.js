@@ -3283,11 +3283,210 @@ function runAiVcMatchmaking(profile, investorRows) {
   };
 }
 
+// ============================================================================
+// CONTRACTS PIPELINE POPULATION, 1:1 ACTIVE BIDDING ROOMS & DOC VERIFICATION VAULT
+// ============================================================================
+try { db.exec("ALTER TABLE contracts ADD COLUMN description TEXT DEFAULT '';"); } catch (e) {}
+try { db.exec("ALTER TABLE contracts ADD COLUMN rfp_id TEXT DEFAULT '';"); } catch (e) {}
+try { db.exec("ALTER TABLE contracts ADD COLUMN awarded_bid_id TEXT DEFAULT '';"); } catch (e) {}
+try { db.exec("ALTER TABLE contracts ADD COLUMN awarded_vendor_id TEXT DEFAULT '';"); } catch (e) {}
+try { db.exec("ALTER TABLE contracts ADD COLUMN awarded_vendor_name TEXT DEFAULT '';"); } catch (e) {}
+try { db.exec("ALTER TABLE contracts ADD COLUMN awarded_amount TEXT DEFAULT '';"); } catch (e) {}
+try { db.exec("ALTER TABLE contracts ADD COLUMN award_status TEXT DEFAULT 'bidding';"); } catch (e) {}
+try { db.exec("ALTER TABLE contracts ADD COLUMN awarded_at TEXT DEFAULT '';"); } catch (e) {}
+try { db.exec("ALTER TABLE rfps ADD COLUMN contract_id TEXT DEFAULT '';"); } catch (e) {}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS contract_documents (
+    id TEXT PRIMARY KEY,
+    contract_id TEXT NOT NULL,
+    rfp_id TEXT DEFAULT '',
+    doc_type TEXT NOT NULL,
+    doc_label TEXT NOT NULL,
+    required INTEGER DEFAULT 1,
+    uploaded_by TEXT DEFAULT '',
+    uploaded_by_name TEXT DEFAULT '',
+    filename TEXT NOT NULL,
+    mime TEXT DEFAULT '',
+    file_size INTEGER DEFAULT 0,
+    file_data TEXT NOT NULL,
+    verification_status TEXT NOT NULL DEFAULT 'pending',
+    reviewer_note TEXT DEFAULT '',
+    verified_by TEXT DEFAULT '',
+    verified_at TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now')),
+    FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE
+  );
+`);
+
+const CONTRACT_VERIFICATION_DOCS = [
+  { type: 'orc_cert', label: 'ORC Certificate of Incorporation / Business Registration', required: true, hint: 'Official ORC Ghana (Form 3 / Form A) or equivalent corporate registration certificate.' },
+  { type: 'tax_clearance', label: 'GRA Tax Clearance Certificate (TCC)', required: true, hint: 'Valid Tax Clearance Certificate confirming active tax standing with GRA.' },
+  { type: 'signed_nda_award', label: 'Signed NDA & Backdoor Award Acceptance Letter', required: true, hint: 'Countersigned non-disclosure agreement and formal acceptance of awarded bid terms.' },
+  { type: 'beneficial_owner_id', label: 'Director Ghana Card & Beneficial Ownership (BO1/BO2)', required: true, hint: 'Valid Ghana Card / Passport copy of lead signatory and beneficial ownership confirmation.' },
+  { type: 'performance_bond', label: 'Performance Bond / Bank Escrow Mandate', required: false, hint: 'Optional bank guarantee, insurance cover, or escrow settlement mandate.' }
+];
+
+try {
+  // Populate expanded pipeline contracts across Draft, Review, Active, and Expiring/Renewal
+  const extraContracts = [
+    {
+      id: 'c5',
+      title: 'Accra Solar Microgrid Installation (Phase II)',
+      vendor_id: 'signal-works',
+      vendor_name: 'Signal Works',
+      value: '$48,000',
+      status: 'draft',
+      date: 'Open Bidding • Q1 2027',
+      sector: 'Renewable Energy',
+      description: 'Turnkey 120kW commercial solar + LiFePO4 storage installation across 3 SEN partner warehouse depots in Accra and Tema.'
+    },
+    {
+      id: 'c6',
+      title: 'West Africa Cold-Chain Agro Logistics Corridor',
+      vendor_id: 'northline-market',
+      vendor_name: 'Northline Market',
+      value: '$34,500',
+      status: 'review',
+      date: 'Bidding Active • 7d left',
+      sector: 'Logistics & Supply Chain',
+      description: 'Temperature-controlled transport, customs brokerage, and port clearance for 18 monthly agro-export shipments (Accra–Abidjan–Lagos).'
+    },
+    {
+      id: 'c7',
+      title: 'Multi-Currency Escrow & Payment Gateway Audit',
+      vendor_id: 'bright-ledger',
+      vendor_name: 'Bright Ledger Advisory',
+      value: '$19,800',
+      status: 'draft',
+      date: 'Bidding Open',
+      sector: 'Fintech & Compliance',
+      description: 'End-to-end PCI-DSS security review, Bank of Ghana regulatory readiness, and automated ledger reconciliation for SEN commerce rails.'
+    },
+    {
+      id: 'c8',
+      title: 'Pan-African Executive Brand & Summit Production',
+      vendor_id: 'studio-frame',
+      vendor_name: 'Studio Frame',
+      value: '$22,000',
+      status: 'active',
+      date: 'Active • Milestone 2',
+      sector: 'Creative Services',
+      description: 'Full visual identity, 4K livestream broadcast production, exhibition booths, and sponsor collateral for SEN Annual Commercial Summit.'
+    },
+    {
+      id: 'c9',
+      title: 'Enterprise Cloud Backup & Zero-Trust SOC Retainer',
+      vendor_id: 'signal-works',
+      vendor_name: 'Signal Works',
+      value: '$16,200',
+      status: 'expiring',
+      date: 'Renewal Bidding Open',
+      sector: 'Technology',
+      description: '24/7 managed SOC threat monitoring, automated disaster recovery, and SLA 99.95% uptime commitment for SEN enterprise members.'
+    }
+  ];
+
+  const insExtraC = db.prepare(`
+    INSERT OR IGNORE INTO contracts (id, title, vendor_id, vendor_name, value, status, date, sector, description, award_status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'bidding')
+  `);
+  for (const ec of extraContracts) {
+    insExtraC.run(ec.id, ec.title, ec.vendor_id, ec.vendor_name, ec.value, ec.status, ec.date, ec.sector, ec.description);
+  }
+
+  // Ensure EVERY contract in the pipeline has a dedicated 1:1 Active Bidding Room in rfps + starter competitive bids
+  const allContracts = db.prepare('SELECT * FROM contracts ORDER BY rowid ASC').all();
+  const bidderPool = [
+    { id: 'usr-partner', name: 'Studio Frame Collective', timeline: '4 Weeks' },
+    { id: 'northline-market', name: 'Northline Commercial Ops', timeline: '5 Weeks' },
+    { id: 'signal-works', name: 'Signal Works Engineering', timeline: '3 Weeks' },
+    { id: 'bright-ledger', name: 'Bright Ledger Advisory', timeline: '6 Weeks' },
+    { id: 'harbor-table', name: 'Harbor Enterprise Group', timeline: '4 Weeks' }
+  ];
+
+  const todayMs = Date.now();
+  allContracts.forEach((c, idx) => {
+    let linkedRfpId = c.rfp_id;
+    if (!linkedRfpId) {
+      linkedRfpId = `rfp-room-${c.id}`;
+      const existingRfp = db.prepare('SELECT id FROM rfps WHERE id = ?').get(linkedRfpId);
+      const deadlineStr = new Date(todayMs + (8 + (idx * 3) % 18) * 86400000).toISOString().slice(0, 10);
+      const desc = c.description || `Dedicated competitive bidding room for "${c.title}" (${c.sector || 'Commercial'}). Vendors compete on price, delivery SLA, and compliance readiness.`;
+      if (!existingRfp) {
+        db.prepare(`
+          INSERT INTO rfps (id, title, sector, budget_ceiling, deadline, description, status, contract_id)
+          VALUES (?, ?, ?, ?, ?, ?, 'open', ?)
+        `).run(linkedRfpId, c.title, c.sector || 'General Business', c.value || '$10,000', deadlineStr, desc, c.id);
+      } else {
+        db.prepare('UPDATE rfps SET contract_id = ? WHERE id = ?').run(c.id, linkedRfpId);
+      }
+      db.prepare('UPDATE contracts SET rfp_id = ?, description = COALESCE(NULLIF(description, \'\'), ?) WHERE id = ?').run(linkedRfpId, desc, c.id);
+    }
+
+    // Seed 2-3 competitive starter bids per contract bidding room if none exist yet
+    const existingBidCnt = db.prepare('SELECT COUNT(*) as cnt FROM bids WHERE rfp_id = ?').get(linkedRfpId).cnt;
+    if (existingBidCnt === 0) {
+      const ceilingNum = parseFloat(String(c.value || '10000').replace(/[^0-9.]/g, '')) || 10000;
+      const insBid = db.prepare(`
+        INSERT INTO bids (id, rfp_id, vendor_id, vendor_name, bid_amount, timeline, proposal, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'submitted')
+      `);
+      const factors = [0.95, 0.89, 0.84];
+      for (let bIdx = 0; bIdx < 3; bIdx++) {
+        const bidder = bidderPool[(idx + bIdx) % bidderPool.length];
+        const quote = Math.max(500, Math.round((ceilingNum * factors[bIdx]) / 50) * 50);
+        const bidId = `bid-seed-${c.id}-${bIdx + 1}`;
+        const propText = bIdx === 2
+          ? `Competitive value bid with dedicated Accra project manager, milestone escrow guarantees, and full ORC/GRA compliance documents ready for immediate verification.`
+          : (bIdx === 1
+              ? `Streamlined delivery proposal offering ${bidder.timeline} turnaround with weekly progress reporting and 12-month warranty.`
+              : `Comprehensive turnkey execution package backed by senior SEN verified specialists.`);
+        insBid.run(bidId, linkedRfpId, bidder.id, bidder.name, `$${quote.toLocaleString()}`, bidder.timeline, propText);
+      }
+    }
+  });
+
+  // Pre-seed one contract (c3) in "awarded_pending_docs" with 2 sample uploaded compliance docs so Backdoor Verification Vault can be tested right away
+  const c3 = db.prepare("SELECT * FROM contracts WHERE id = 'c3'").get();
+  if (c3 && (!c3.award_status || c3.award_status === 'bidding')) {
+    const c3RfpId = c3.rfp_id || 'rfp-room-c3';
+    const winningBid = db.prepare('SELECT * FROM bids WHERE rfp_id = ? ORDER BY rowid DESC LIMIT 1').get(c3RfpId);
+    if (winningBid) {
+      db.prepare("UPDATE bids SET status = 'accepted' WHERE id = ?").run(winningBid.id);
+      db.prepare("UPDATE bids SET status = 'rejected' WHERE rfp_id = ? AND id != ?").run(c3RfpId, winningBid.id);
+      db.prepare("UPDATE rfps SET status = 'awarded', awarded_bid_id = ? WHERE id = ?").run(winningBid.id, c3RfpId);
+      db.prepare(`
+        UPDATE contracts
+        SET status = 'review', date = '🔒 Awarded • Pending Verification Docs',
+            award_status = 'awarded_pending_docs', awarded_bid_id = ?, awarded_vendor_id = ?,
+            awarded_vendor_name = ?, awarded_amount = ?, awarded_at = datetime('now')
+        WHERE id = 'c3'
+      `).run(winningBid.id, winningBid.vendor_id || 'usr-partner', winningBid.vendor_name, winningBid.bid_amount);
+
+      const sampleDoc1 = 'data:text/plain;base64,' + Buffer.from('OFFICIAL ORC GHANA CERTIFICATE OF INCORPORATION\nEntity: ' + winningBid.vendor_name + '\nAct: Companies Act, 2019 (Act 992)\nStatus: Active & Good Standing').toString('base64');
+      const sampleDoc2 = 'data:text/plain;base64,' + Buffer.from('GHANA REVENUE AUTHORITY (GRA)\nTAX CLEARANCE CERTIFICATE (TCC)\nTaxpayer: ' + winningBid.vendor_name + '\nStatus: Cleared for Commercial Tender Verification').toString('base64');
+
+      const insDoc = db.prepare(`
+        INSERT OR IGNORE INTO contract_documents (
+          id, contract_id, rfp_id, doc_type, doc_label, required, uploaded_by, uploaded_by_name,
+          filename, mime, file_size, file_data, verification_status, reviewer_note, verified_by, verified_at
+        ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 'text/plain', ?, ?, ?, ?, ?, ?)
+      `);
+      insDoc.run('cdoc-seed-1', 'c3', c3RfpId, 'orc_cert', 'ORC Certificate of Incorporation / Business Registration', winningBid.vendor_id || 'usr-partner', winningBid.vendor_name, 'ORC_Certificate_Verified.txt', 165, sampleDoc1, 'verified', 'Verified against ORC registry.', 'Fafali Kpogli', new Date().toISOString());
+      insDoc.run('cdoc-seed-2', 'c3', c3RfpId, 'tax_clearance', 'GRA Tax Clearance Certificate (TCC)', winningBid.vendor_id || 'usr-partner', winningBid.vendor_name, 'GRA_Tax_Clearance_2026.txt', 142, sampleDoc2, 'pending', '', '', '');
+    }
+  }
+} catch (e) {
+  console.error('Contracts bidding room & verification seed skipped:', e.message);
+}
+
 module.exports = {
   db,
   hashPassword,
   verifyPassword,
   generateAiBriefing,
   computeInternshipBidScore,
-  runAiVcMatchmaking
+  runAiVcMatchmaking,
+  CONTRACT_VERIFICATION_DOCS
 };

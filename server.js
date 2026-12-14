@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { WebSocketServer } = require('ws');
-const { db, hashPassword, verifyPassword, generateAiBriefing, computeInternshipBidScore, runAiVcMatchmaking } = require('./db');
+const { db, hashPassword, verifyPassword, generateAiBriefing, computeInternshipBidScore, runAiVcMatchmaking, CONTRACT_VERIFICATION_DOCS } = require('./db');
 
 const PORT = process.env.PORT || 3000;
 function getRequestProtocol(req) {
@@ -336,6 +336,8 @@ const server = http.createServer(async (req, res) => {
       !/^\/api\/communities\/[^/]+\/members(\/[^/]+)?$/.test(pathname) &&
       !/^\/api\/meetings\/[^/]+\/(end|notes)$/.test(pathname) &&
       !/^\/api\/rfps\/[^/]+\/(bids|award|quick-undercut)$/.test(pathname) &&
+      !/^\/api\/contracts\/[^/]+\/(award|documents)$/.test(pathname) &&
+      !/^\/api\/contracts\/[^/]+\/documents\/[^/]+\/(download|verify)$/.test(pathname) &&
       !/^\/api\/mentor-projects\/[^/]+\/(apply|accept-mentor|milestones|progress-reports)$/.test(pathname) &&
       !/^\/api\/mentor-projects\/[^/]+\/milestones\/[^/]+$/.test(pathname) &&
       !/^\/api\/calendar-appointments\/sync-partner$/.test(pathname) &&
@@ -532,11 +534,37 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ==========================================================================
-  // CONTRACTS API
+  // CONTRACTS API (WITH 1:1 ACTIVE BIDDING ROOMS & BACKDOOR VERIFICATION VAULT)
   // ==========================================================================
-  if (req.method === 'GET' && pathname === '/api/contracts') {
-    const rows = db.prepare('SELECT * FROM contracts ORDER BY rowid DESC').all();
-    return sendJSON(res, 200, rows.map(r => ({
+  const mandatoryDocTypes = CONTRACT_VERIFICATION_DOCS.filter(d => d.required).map(d => d.type);
+
+  function serializeContractWithRoom(r) {
+    let bidCount = 0;
+    let leadingBid = null;
+    if (r.rfp_id) {
+      const bidRows = db.prepare('SELECT bid_amount FROM bids WHERE rfp_id = ?').all(r.rfp_id);
+      bidCount = bidRows.length;
+      if (bidRows.length > 0) {
+        const nums = bidRows
+          .map(b => Number(String(b.bid_amount || '').replace(/[^0-9.]/g, '')))
+          .filter(n => Number.isFinite(n) && n > 0);
+        if (nums.length > 0) {
+          leadingBid = `$${Math.min(...nums).toLocaleString()}`;
+        }
+      }
+    }
+    const docs = db.prepare('SELECT doc_type, verification_status FROM contract_documents WHERE contract_id = ?').all(r.id);
+    const uploadedSet = new Set();
+    const verifiedSet = new Set();
+    const rejectedSet = new Set();
+    for (const d of docs) {
+      if (mandatoryDocTypes.includes(d.doc_type)) {
+        uploadedSet.add(d.doc_type);
+        if (d.verification_status === 'verified') verifiedSet.add(d.doc_type);
+        if (d.verification_status === 'rejected') rejectedSet.add(d.doc_type);
+      }
+    }
+    return {
       id: r.id,
       title: r.title,
       vendorId: r.vendor_id,
@@ -544,8 +572,177 @@ const server = http.createServer(async (req, res) => {
       value: r.value,
       status: r.status,
       date: r.date,
-      sector: r.sector
-    })));
+      sector: r.sector,
+      description: r.description || '',
+      rfpId: r.rfp_id || '',
+      awardStatus: r.award_status || 'bidding',
+      awardedBidId: r.awarded_bid_id || '',
+      awardedVendorId: r.awarded_vendor_id || '',
+      awardedVendorName: r.awarded_vendor_name || '',
+      awardedAmount: r.awarded_amount || '',
+      awardedAt: r.awarded_at || '',
+      bidCount,
+      leadingBid,
+      verificationSummary: {
+        mandatoryTotal: mandatoryDocTypes.length,
+        uploadedMandatory: uploadedSet.size,
+        verifiedMandatory: verifiedSet.size,
+        rejectedMandatory: rejectedSet.size,
+        totalDocs: docs.length,
+        allMandatoryVerified: verifiedSet.size >= mandatoryDocTypes.length
+      }
+    };
+  }
+
+  function executeBackdoorAward(rfpId, bidId, actor) {
+    const rfp = db.prepare('SELECT * FROM rfps WHERE id = ?').get(rfpId);
+    const bid = db.prepare('SELECT * FROM bids WHERE id = ?').get(bidId);
+    if (!rfp || !bid) return { status: 404, body: { error: 'RFP or Bid not found' } };
+    if (bid.rfp_id !== rfpId) return { status: 400, body: { error: 'Bid does not belong to this bidding room' } };
+    if (rfp.awarded_bid_id) return { status: 409, body: { error: 'This bidding room has already been awarded' } };
+
+    let existingContract = null;
+    if (rfp.contract_id) {
+      existingContract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(rfp.contract_id);
+    }
+    if (!existingContract) {
+      existingContract = db.prepare('SELECT * FROM contracts WHERE rfp_id = ?').get(rfpId);
+    }
+
+    const contractId = existingContract ? existingContract.id : `c-award-${crypto.randomUUID()}`;
+    const notifId = `notif-${crypto.randomUUID()}`;
+    const awardedAt = new Date().toISOString();
+
+    db.exec('BEGIN TRANSACTION');
+    try {
+      db.prepare('UPDATE bids SET status = ? WHERE id = ?').run('accepted', bidId);
+      db.prepare('UPDATE bids SET status = ? WHERE rfp_id = ? AND id != ?').run('rejected', rfpId, bidId);
+      db.prepare('UPDATE rfps SET status = ?, awarded_bid_id = ?, contract_id = ? WHERE id = ?').run('awarded', bidId, contractId, rfpId);
+
+      if (existingContract) {
+        db.prepare(`
+          UPDATE contracts
+          SET vendor_id = ?, vendor_name = ?, value = ?, status = 'review',
+              date = '🔒 Awarded • Pending Verification Docs',
+              award_status = 'awarded_pending_docs',
+              awarded_bid_id = ?, awarded_vendor_id = ?, awarded_vendor_name = ?,
+              awarded_amount = ?, awarded_at = ?
+          WHERE id = ?
+        `).run(
+          bid.vendor_id,
+          bid.vendor_name,
+          bid.bid_amount,
+          bidId,
+          bid.vendor_id,
+          bid.vendor_name,
+          bid.bid_amount,
+          awardedAt,
+          contractId
+        );
+      } else {
+        db.prepare(`
+          INSERT INTO contracts (
+            id, title, vendor_id, vendor_name, value, status, date, sector, description, rfp_id,
+            award_status, awarded_bid_id, awarded_vendor_id, awarded_vendor_name, awarded_amount, awarded_at
+          ) VALUES (?, ?, ?, ?, ?, 'review', '🔒 Awarded • Pending Verification Docs', ?, ?, ?, 'awarded_pending_docs', ?, ?, ?, ?, ?)
+        `).run(
+          contractId,
+          rfp.title,
+          bid.vendor_id,
+          bid.vendor_name,
+          bid.bid_amount,
+          rfp.sector || 'General Business',
+          rfp.description || '',
+          rfpId,
+          bidId,
+          bid.vendor_id,
+          bid.vendor_name,
+          bid.bid_amount,
+          awardedAt
+        );
+      }
+
+      db.prepare(`
+        INSERT INTO notifications (id, user_id, title, body, category, is_read, action_tab, action_mode)
+        VALUES (?, ?, ?, ?, ?, 0, 'contracts', 'kanban')
+      `).run(
+        notifId,
+        bid.vendor_id,
+        `🏆 Backdoor Award Granted: ${rfp.title}`,
+        `Your competitive bid of ${bid.bid_amount} for "${rfp.title}" was awarded! Open the Backdoor Verification Vault to upload your 4 mandatory compliance documents (ORC Certificate, GRA Tax Clearance, Signed NDA/Award Letter, and Director ID) so the contract can be cleared & activated.`,
+        'Verification Required 🔒'
+      );
+
+      const chatMsgId = `msg-${crypto.randomUUID()}`;
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      try {
+        db.prepare(`
+          INSERT INTO messages (id, room_id, user_id, author, text, from_type, time)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          chatMsgId,
+          'vendor-questions',
+          actor.id,
+          'SEN Commercial Operations',
+          `🔒 BACKDOOR AWARD ISSUED: "${rfp.title}" (${rfp.sector}) has been provisionally awarded to ${bid.vendor_name} at ${bid.bid_amount}. Mandatory compliance documents must now be uploaded and verified in the Backdoor Verification Vault before final contract activation.`,
+          'system',
+          timeStr
+        );
+      } catch (e) { /* ignore if room missing */ }
+
+      db.exec('COMMIT');
+    } catch (transErr) {
+      db.exec('ROLLBACK');
+      throw transErr;
+    }
+
+    const updatedRow = db.prepare('SELECT * FROM contracts WHERE id = ?').get(contractId);
+    const updatedContract = serializeContractWithRoom(updatedRow);
+
+    const awardPayload = JSON.stringify({
+      type: 'rfp_awarded',
+      rfpId,
+      rfpTitle: rfp.title,
+      bidId,
+      contractId,
+      awardStatus: 'awarded_pending_docs',
+      winningVendorId: bid.vendor_id,
+      vendorName: bid.vendor_name,
+      amount: bid.bid_amount,
+      timeline: bid.timeline,
+      proposal: bid.proposal,
+      contract: updatedContract,
+      notification: {
+        id: notifId,
+        targetUserId: bid.vendor_id,
+        title: `🏆 Backdoor Award Granted: ${rfp.title}`,
+        body: `Your bid of ${bid.bid_amount} was awarded. Please upload mandatory compliance documents for verification.`
+      },
+      timestamp: Date.now()
+    });
+    wss.clients.forEach(client => {
+      if (client.readyState === 1) {
+        try { client.send(awardPayload); } catch (e) {}
+      }
+    });
+
+    return {
+      status: 200,
+      body: {
+        message: 'Bid awarded backdoor! Contract moved to Pending Verification Docs.',
+        contractId,
+        rfpId,
+        bidId,
+        awardStatus: 'awarded_pending_docs',
+        contract: updatedContract,
+        notificationId: notifId
+      }
+    };
+  }
+
+  if (req.method === 'GET' && pathname === '/api/contracts') {
+    const rows = db.prepare('SELECT * FROM contracts ORDER BY rowid DESC').all();
+    return sendJSON(res, 200, rows.map(serializeContractWithRoom));
   }
 
   if (req.method === 'POST' && pathname === '/api/contracts') {
@@ -556,26 +753,359 @@ const server = http.createServer(async (req, res) => {
       if ([data.title, data.vendorName, data.value, data.date || '', data.sector || ''].some(value => value.length > 200)) return sendJSON(res, 400, { error: 'Contract details exceed the allowed length' });
       if (data.status && !['draft', 'review', 'active', 'expiring'].includes(data.status)) return sendJSON(res, 400, { error: 'Invalid contract stage' });
       const id = `c-${crypto.randomUUID()}`;
-      db.prepare(`
-        INSERT INTO contracts (id, title, vendor_id, vendor_name, value, status, date, sector)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        id,
-        data.title,
-        data.vendorId,
-        data.vendorName,
-        data.value,
-        data.status || 'draft',
-        data.date || 'Drafting',
-        data.sector || 'General Business'
-      );
-      return sendJSON(res, 201, { message: 'Contract recorded', id });
+      const rfpId = `rfp-room-${id}`;
+      const sector = (data.sector && data.sector.trim()) || 'General Business';
+      const desc = (typeof data.description === 'string' && data.description.trim())
+        ? data.description.trim().slice(0, 2000)
+        : `Dedicated active competitive bidding room for "${data.title.trim()}" (${sector}). Vendors compete on commercial pricing, delivery SLA, and post-award compliance verification.`;
+      const deadline = (typeof data.deadline === 'string' && data.deadline.trim())
+        ? data.deadline.trim().slice(0, 60)
+        : new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+
+      db.exec('BEGIN TRANSACTION');
+      try {
+        db.prepare(`
+          INSERT INTO contracts (id, title, vendor_id, vendor_name, value, status, date, sector, description, rfp_id, award_status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'bidding')
+        `).run(
+          id,
+          data.title.trim(),
+          data.vendorId || '',
+          data.vendorName.trim(),
+          data.value.trim(),
+          data.status || 'draft',
+          data.date || 'Bidding Open',
+          sector,
+          desc,
+          rfpId
+        );
+        db.prepare(`
+          INSERT INTO rfps (id, title, sector, budget_ceiling, deadline, description, status, contract_id)
+          VALUES (?, ?, ?, ?, ?, ?, 'open', ?)
+        `).run(rfpId, data.title.trim(), sector, data.value.trim(), deadline, desc, id);
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+      return sendJSON(res, 201, { message: 'Contract & Active Bidding Room created', id, rfpId });
     } catch (err) {
       return sendParseError(res, err);
     }
   }
 
-  if (req.method === 'PUT' && pathname.startsWith('/api/contracts/')) {
+  // POST /api/contracts/:id/award — Backdoor award directly from a contract card / bidding room
+  if (req.method === 'POST' && /^\/api\/contracts\/[^/]+\/award$/.test(pathname)) {
+    try {
+      if (!requireAdmin(authUser)) return;
+      const contractId = pathname.split('/')[3];
+      const { bidId } = await parseBody(req);
+      if (!bidId || typeof bidId !== 'string') return sendJSON(res, 400, { error: 'bidId is required' });
+      const contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(contractId);
+      if (!contract) return sendJSON(res, 404, { error: 'Contract not found' });
+      const rfpId = contract.rfp_id;
+      if (!rfpId) return sendJSON(res, 400, { error: 'This contract does not have a linked bidding room' });
+      const result = executeBackdoorAward(rfpId, bidId, authUser);
+      return sendJSON(res, result.status, result.body);
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // GET /api/contracts/:id/documents — Backdoor Verification Vault checklist + uploaded docs
+  if (req.method === 'GET' && /^\/api\/contracts\/[^/]+\/documents$/.test(pathname)) {
+    try {
+      const contractId = pathname.split('/')[3];
+      const contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(contractId);
+      if (!contract) return sendJSON(res, 404, { error: 'Contract not found' });
+      const docs = db.prepare(`
+        SELECT id, contract_id, rfp_id, doc_type, doc_label, required, uploaded_by, uploaded_by_name,
+               filename, mime, file_size, verification_status, reviewer_note, verified_by, verified_at, created_at
+        FROM contract_documents
+        WHERE contract_id = ?
+        ORDER BY created_at DESC
+      `).all(contractId).map(d => ({
+        id: d.id,
+        contractId: d.contract_id,
+        rfpId: d.rfp_id,
+        docType: d.doc_type,
+        docLabel: d.doc_label,
+        required: !!d.required,
+        uploadedBy: d.uploaded_by,
+        uploadedByName: d.uploaded_by_name,
+        filename: d.filename,
+        mime: d.mime,
+        fileSize: d.file_size,
+        verificationStatus: d.verification_status,
+        reviewerNote: d.reviewer_note || '',
+        verifiedBy: d.verified_by || '',
+        verifiedAt: d.verified_at || '',
+        createdAt: d.created_at
+      }));
+      const serialized = serializeContractWithRoom(contract);
+      return sendJSON(res, 200, {
+        contract: serialized,
+        checklist: CONTRACT_VERIFICATION_DOCS,
+        documents: docs,
+        summary: serialized.verificationSummary
+      });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // POST /api/contracts/:id/documents — Upload or replace a required compliance verification document
+  if (req.method === 'POST' && /^\/api\/contracts\/[^/]+\/documents$/.test(pathname)) {
+    try {
+      const contractId = pathname.split('/')[3];
+      const contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(contractId);
+      if (!contract) return sendJSON(res, 404, { error: 'Contract not found' });
+      if (!contract.award_status || contract.award_status === 'bidding') {
+        return sendJSON(res, 409, { error: 'This contract must be awarded backdoor before verification documents can be uploaded' });
+      }
+
+      const data = await parseBody(req);
+      const docMeta = CONTRACT_VERIFICATION_DOCS.find(d => d.type === data.docType);
+      if (!docMeta) return sendJSON(res, 400, { error: 'Invalid verification document type' });
+      if (typeof data.filename !== 'string' || !data.filename.trim() || data.filename.length > 220) {
+        return sendJSON(res, 400, { error: 'Valid filename is required' });
+      }
+      if (typeof data.fileData !== 'string' || !data.fileData.trim() || data.fileData.length > 10 * 1024 * 1024) {
+        return sendJSON(res, 400, { error: 'Valid file payload (under 10MB) is required' });
+      }
+
+      const mime = typeof data.mime === 'string' && data.mime.trim() ? data.mime.trim().slice(0, 120) : 'application/octet-stream';
+      const fileSize = Number.isFinite(Number(data.fileSize)) && Number(data.fileSize) >= 0 ? Math.round(Number(data.fileSize)) : data.fileData.length;
+      const existingDoc = db.prepare('SELECT id FROM contract_documents WHERE contract_id = ? AND doc_type = ?').get(contractId, docMeta.type);
+      const docId = existingDoc ? existingDoc.id : `cdoc-${crypto.randomUUID()}`;
+
+      if (existingDoc) {
+        db.prepare(`
+          UPDATE contract_documents
+          SET uploaded_by = ?, uploaded_by_name = ?, filename = ?, mime = ?, file_size = ?, file_data = ?,
+              verification_status = 'pending', reviewer_note = '', verified_by = '', verified_at = '', created_at = datetime('now')
+          WHERE id = ?
+        `).run(authUser.id, authUser.name, data.filename.trim(), mime, fileSize, data.fileData, docId);
+      } else {
+        db.prepare(`
+          INSERT INTO contract_documents (
+            id, contract_id, rfp_id, doc_type, doc_label, required, uploaded_by, uploaded_by_name,
+            filename, mime, file_size, file_data, verification_status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+        `).run(
+          docId,
+          contractId,
+          contract.rfp_id || '',
+          docMeta.type,
+          docMeta.label,
+          docMeta.required ? 1 : 0,
+          authUser.id,
+          authUser.name,
+          data.filename.trim(),
+          mime,
+          fileSize,
+          data.fileData
+        );
+      }
+
+      // Notify Executive Directors when a vendor uploads a compliance document
+      if (authUser.role !== 'Executive Director') {
+        const admins = db.prepare("SELECT id FROM users WHERE role = 'Executive Director'").all();
+        const insNotif = db.prepare(`
+          INSERT INTO notifications (id, user_id, title, body, category, is_read, action_tab, action_mode)
+          VALUES (?, ?, ?, ?, 'Doc Verification 📄', 0, 'contracts', 'kanban')
+        `);
+        for (const adm of admins) {
+          insNotif.run(
+            `notif-${crypto.randomUUID()}`,
+            adm.id,
+            `📄 Verification Doc Uploaded: ${contract.title}`,
+            `${authUser.name} uploaded "${docMeta.label}" (${data.filename.trim()}) for post-award verification.`,
+          );
+        }
+      }
+
+      const updatedContract = serializeContractWithRoom(db.prepare('SELECT * FROM contracts WHERE id = ?').get(contractId));
+      const payload = JSON.stringify({
+        type: 'contract_doc_updated',
+        contractId,
+        docId,
+        docType: docMeta.type,
+        docLabel: docMeta.label,
+        verificationStatus: 'pending',
+        uploadedByName: authUser.name,
+        summary: updatedContract.verificationSummary,
+        timestamp: Date.now()
+      });
+      wss.clients.forEach(client => {
+        if (client.readyState === 1) {
+          try { client.send(payload); } catch (e) {}
+        }
+      });
+
+      return sendJSON(res, 201, {
+        message: 'Verification document uploaded and queued for review',
+        id: docId,
+        docType: docMeta.type,
+        verificationStatus: 'pending',
+        summary: updatedContract.verificationSummary
+      });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // GET /api/contracts/:id/documents/:docId/download — Retrieve full document payload for preview/download
+  if (req.method === 'GET' && /^\/api\/contracts\/[^/]+\/documents\/[^/]+\/download$/.test(pathname)) {
+    try {
+      const parts = pathname.split('/');
+      const contractId = parts[3];
+      const docId = parts[5];
+      const doc = db.prepare('SELECT * FROM contract_documents WHERE id = ? AND contract_id = ?').get(docId, contractId);
+      if (!doc) return sendJSON(res, 404, { error: 'Verification document not found' });
+      return sendJSON(res, 200, {
+        id: doc.id,
+        contractId: doc.contract_id,
+        docType: doc.doc_type,
+        docLabel: doc.doc_label,
+        filename: doc.filename,
+        mime: doc.mime,
+        fileSize: doc.file_size,
+        fileData: doc.file_data,
+        verificationStatus: doc.verification_status,
+        reviewerNote: doc.reviewer_note || '',
+        uploadedByName: doc.uploaded_by_name || '',
+        createdAt: doc.created_at
+      });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // PUT /api/contracts/:id/documents/:docId/verify — Executive verification (Approve / Reject) with auto-clearance
+  if (req.method === 'PUT' && /^\/api\/contracts\/[^/]+\/documents\/[^/]+\/verify$/.test(pathname)) {
+    try {
+      if (!requireAdmin(authUser)) return;
+      const parts = pathname.split('/');
+      const contractId = parts[3];
+      const docId = parts[5];
+      const data = await parseBody(req);
+      const status = data.verificationStatus;
+      if (!['verified', 'rejected'].includes(status)) {
+        return sendJSON(res, 400, { error: 'verificationStatus must be "verified" or "rejected"' });
+      }
+      const reviewerNote = typeof data.reviewerNote === 'string' ? data.reviewerNote.trim().slice(0, 600) : '';
+      const contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(contractId);
+      if (!contract) return sendJSON(res, 404, { error: 'Contract not found' });
+      const doc = db.prepare('SELECT * FROM contract_documents WHERE id = ? AND contract_id = ?').get(docId, contractId);
+      if (!doc) return sendJSON(res, 404, { error: 'Verification document not found' });
+
+      const verifiedAt = new Date().toISOString();
+      db.prepare(`
+        UPDATE contract_documents
+        SET verification_status = ?, reviewer_note = ?, verified_by = ?, verified_at = ?
+        WHERE id = ?
+      `).run(status, reviewerNote, authUser.name, verifiedAt, docId);
+
+      // Recompute mandatory clearance
+      const allDocs = db.prepare('SELECT doc_type, verification_status FROM contract_documents WHERE contract_id = ?').all(contractId);
+      const verifiedMandatorySet = new Set(
+        allDocs.filter(d => mandatoryDocTypes.includes(d.doc_type) && d.verification_status === 'verified').map(d => d.doc_type)
+      );
+      const allMandatoryVerified = verifiedMandatorySet.size >= mandatoryDocTypes.length;
+      let newAwardStatus = contract.award_status || 'awarded_pending_docs';
+
+      if (allMandatoryVerified) {
+        newAwardStatus = 'verified_active';
+        db.prepare(`
+          UPDATE contracts
+          SET award_status = 'verified_active', status = 'active', date = '✅ Verified & Active'
+          WHERE id = ?
+        `).run(contractId);
+
+        if (contract.awarded_vendor_id) {
+          db.prepare(`
+            INSERT INTO notifications (id, user_id, title, body, category, is_read, action_tab, action_mode)
+            VALUES (?, ?, ?, ?, 'Contract Cleared ✅', 0, 'contracts', 'kanban')
+          `).run(
+            `notif-${crypto.randomUUID()}`,
+            contract.awarded_vendor_id,
+            `✅ Verification Cleared & Contract Active: ${contract.title}`,
+            `All ${mandatoryDocTypes.length} mandatory post-award documents have been verified by ${authUser.name}. Your contract (${contract.awarded_amount || contract.value}) is now fully cleared and active!`,
+          );
+        }
+
+        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        try {
+          db.prepare(`
+            INSERT INTO messages (id, room_id, user_id, author, text, from_type, time)
+            VALUES (?, 'vendor-questions', ?, 'SEN Compliance Office', ?, 'system', ?)
+          `).run(
+            `msg-${crypto.randomUUID()}`,
+            authUser.id,
+            `✅ COMPLIANCE VERIFIED: All mandatory post-award documents for "${contract.title}" (${contract.awarded_vendor_name || contract.vendor_name}) passed executive verification. Contract is now cleared and Active.`,
+            timeStr
+          );
+        } catch (e) {}
+      } else if (status === 'rejected') {
+        if (contract.award_status === 'verified_active' && mandatoryDocTypes.includes(doc.doc_type)) {
+          newAwardStatus = 'awarded_pending_docs';
+          db.prepare(`
+            UPDATE contracts
+            SET award_status = 'awarded_pending_docs', status = 'review', date = '🔒 Re-Verification Required'
+            WHERE id = ?
+          `).run(contractId);
+        }
+        if (contract.awarded_vendor_id) {
+          db.prepare(`
+            INSERT INTO notifications (id, user_id, title, body, category, is_read, action_tab, action_mode)
+            VALUES (?, ?, ?, ?, 'Action Required ⚠️', 0, 'contracts', 'kanban')
+          `).run(
+            `notif-${crypto.randomUUID()}`,
+            contract.awarded_vendor_id,
+            `⚠️ Document Re-Upload Needed: ${doc.doc_label}`,
+            `Reviewer note for "${contract.title}": ${reviewerNote || 'Please upload a clearer or updated copy in the Backdoor Verification Vault.'}`,
+          );
+        }
+      }
+
+      const updatedContract = serializeContractWithRoom(db.prepare('SELECT * FROM contracts WHERE id = ?').get(contractId));
+      const wsMsg = JSON.stringify({
+        type: allMandatoryVerified ? 'contract_verified_complete' : 'contract_doc_updated',
+        contractId,
+        contractTitle: contract.title,
+        docId,
+        docType: doc.doc_type,
+        verificationStatus: status,
+        reviewerNote,
+        awardStatus: newAwardStatus,
+        allMandatoryVerified,
+        summary: updatedContract.verificationSummary,
+        timestamp: Date.now()
+      });
+      wss.clients.forEach(client => {
+        if (client.readyState === 1) {
+          try { client.send(wsMsg); } catch (e) {}
+        }
+      });
+
+      return sendJSON(res, 200, {
+        message: allMandatoryVerified
+          ? 'Document verified — All mandatory docs cleared! Contract is now Active.'
+          : (status === 'verified' ? 'Document approved and verified.' : 'Document rejected — vendor notified to re-upload.'),
+        docId,
+        verificationStatus: status,
+        reviewerNote,
+        awardStatus: newAwardStatus,
+        allMandatoryVerified,
+        contract: updatedContract
+      });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  if (req.method === 'PUT' && /^\/api\/contracts\/[^/]+$/.test(pathname)) {
     try {
       if (!requireAdmin(authUser)) return;
       const contractId = pathname.replace('/api/contracts/', '').trim();
@@ -595,13 +1125,18 @@ const server = http.createServer(async (req, res) => {
   }
 
   // DELETE /api/contracts/:id
-  if (req.method === 'DELETE' && pathname.startsWith('/api/contracts/')) {
+  if (req.method === 'DELETE' && /^\/api\/contracts\/[^/]+$/.test(pathname)) {
     try {
       if (!requireAdmin(authUser)) return;
       const contractId = pathname.replace('/api/contracts/', '').trim();
-      const existing = db.prepare('SELECT id FROM contracts WHERE id = ?').get(contractId);
+      const existing = db.prepare('SELECT id, rfp_id FROM contracts WHERE id = ?').get(contractId);
       if (!existing) return sendJSON(res, 404, { error: 'Contract not found' });
+      db.prepare('DELETE FROM contract_documents WHERE contract_id = ?').run(contractId);
       db.prepare('DELETE FROM contracts WHERE id = ?').run(contractId);
+      if (existing.rfp_id && existing.rfp_id.startsWith('rfp-room-')) {
+        db.prepare('DELETE FROM bids WHERE rfp_id = ?').run(existing.rfp_id);
+        db.prepare('DELETE FROM rfps WHERE id = ?').run(existing.rfp_id);
+      }
       return sendJSON(res, 200, { message: 'Contract deleted', id: contractId });
     } catch (err) {
       return sendParseError(res, err);
@@ -625,6 +1160,7 @@ const server = http.createServer(async (req, res) => {
         description: r.description,
         status: r.status,
         awardedBidId: r.awarded_bid_id,
+        contractId: r.contract_id || '',
         bids: bids.map(b => ({
           id: b.id,
           rfpId: b.rfp_id,
@@ -807,108 +1343,8 @@ const server = http.createServer(async (req, res) => {
       if (!requireAdmin(authUser)) return;
       const rfpId = pathname.split('/')[3];
       const { bidId } = await parseBody(req);
-      const rfp = db.prepare('SELECT * FROM rfps WHERE id = ?').get(rfpId);
-      const bid = db.prepare('SELECT * FROM bids WHERE id = ?').get(bidId);
-      if (!rfp || !bid) return sendJSON(res, 404, { error: 'RFP or Bid not found' });
-      if (bid.rfp_id !== rfpId) return sendJSON(res, 400, { error: 'Bid does not belong to this RFP' });
-      const alreadyAwarded = db.prepare('SELECT awarded_bid_id FROM rfps WHERE id = ?').get(rfpId);
-      if (alreadyAwarded.awarded_bid_id) return sendJSON(res, 409, { error: 'This RFP has already been awarded' });
-
-      // Update the RFP, bids, and generated contract together.
-      const contractId = `c-award-${crypto.randomUUID()}`;
-      const notifId = `notif-${crypto.randomUUID()}`;
-      db.exec('BEGIN TRANSACTION');
-      try {
-        db.prepare('UPDATE bids SET status = ? WHERE id = ?').run('accepted', bidId);
-        db.prepare('UPDATE bids SET status = ? WHERE rfp_id = ? AND id != ?').run('rejected', rfpId, bidId);
-        db.prepare('UPDATE rfps SET status = ?, awarded_bid_id = ? WHERE id = ?').run('awarded', bidId, rfpId);
-        db.prepare(`
-          INSERT INTO contracts (id, title, vendor_id, vendor_name, value, status, date, sector)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(contractId, `${rfp.title} (Awarded RFP)`, bid.vendor_id, bid.vendor_name, bid.bid_amount, 'active', 'Awarded Just Now', rfp.sector);
-
-        // Notify winning user/vendor persistently in database
-        db.prepare(`
-          INSERT INTO notifications (id, user_id, title, body, category, is_read, action_tab, action_mode)
-          VALUES (?, ?, ?, ?, ?, 0, 'contracts', 'kanban')
-        `).run(
-          notifId,
-          bid.vendor_id,
-          `🏆 Contract Awarded: ${rfp.title}`,
-          `Congratulations! Your competitive quote of ${bid.bid_amount} for "${rfp.title}" was selected. Commercial contract ${contractId} is executed and now active in your pipeline.`,
-          'Contract Awarded 🏆'
-        );
-
-        // Also post an automated operations announcement into Vendor Q&A channel
-        const chatMsgId = `msg-${crypto.randomUUID()}`;
-        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        try {
-          db.prepare(`
-            INSERT INTO messages (id, room_id, user_id, author, text, from_type, time)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-          `).run(
-            chatMsgId,
-            'vendor-questions',
-            authUser.id,
-            'SEN Commercial Operations',
-            `🏆 OFFICIAL CONTRACT AWARD: The commercial agreement for "${rfp.title}" (${rfp.sector}) has been officially awarded to ${bid.vendor_name} for ${bid.bid_amount}. The contract has been executed into the active commercial pipeline.`,
-            'system',
-            timeStr
-          );
-        } catch (e) { /* ignore if room not found */ }
-
-        db.exec('COMMIT');
-      } catch (transErr) {
-        db.exec('ROLLBACK');
-        throw transErr;
-      }
-
-      const createdContract = {
-        id: contractId,
-        title: `${rfp.title} (Awarded RFP)`,
-        vendorId: bid.vendor_id,
-        vendorName: bid.vendor_name,
-        value: bid.bid_amount,
-        status: 'active',
-        date: 'Awarded Just Now',
-        sector: rfp.sector
-      };
-
-      // Broadcast real-time award event to all connected peers
-      const awardPayload = JSON.stringify({
-        type: 'rfp_awarded',
-        rfpId,
-        rfpTitle: rfp.title,
-        bidId,
-        contractId,
-        winningVendorId: bid.vendor_id,
-        vendorName: bid.vendor_name,
-        amount: bid.bid_amount,
-        timeline: bid.timeline,
-        proposal: bid.proposal,
-        contract: createdContract,
-        notification: {
-          id: notifId,
-          targetUserId: bid.vendor_id,
-          title: `🏆 Contract Awarded: ${rfp.title}`,
-          body: `Congratulations! Your bid of ${bid.bid_amount} was officially accepted.`
-        },
-        timestamp: Date.now()
-      });
-      wss.clients.forEach(client => {
-        if (client.readyState === 1) {
-          try { client.send(awardPayload); } catch (e) {}
-        }
-      });
-
-      return sendJSON(res, 200, {
-        message: 'Contract awarded successfully!',
-        contractId,
-        rfpId,
-        bidId,
-        contract: createdContract,
-        notificationId: notifId
-      });
+      const result = executeBackdoorAward(rfpId, bidId, authUser);
+      return sendJSON(res, result.status, result.body);
     } catch (err) {
       return sendJSON(res, err.statusCode || 500, { error: err.message });
     }
