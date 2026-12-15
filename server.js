@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { WebSocketServer } = require('ws');
-const { db, hashPassword, verifyPassword, generateAiBriefing, computeInternshipBidScore, runAiVcMatchmaking, CONTRACT_VERIFICATION_DOCS } = require('./db');
+const { db, hashPassword, verifyPassword, generateAiBriefing, computeInternshipBidScore, runAiVcMatchmaking, CONTRACT_VERIFICATION_DOCS, suggestOpenCalendarDays, runMySecretaryAgent } = require('./db');
 
 const PORT = process.env.PORT || 3000;
 function getRequestProtocol(req) {
@@ -320,12 +320,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/') && ![
-    '/api/users', '/api/vendors', '/api/contracts', '/api/rfps', '/api/communities', '/api/communities/deleted', '/api/communities/undo-delete', '/api/communities/join-code', '/api/messages', '/api/mentor-projects', '/api/calendar-appointments', '/api/calendar-appointments/sync-partner', '/api/company-registrations', '/api/notifications',
+    '/api/users', '/api/vendors', '/api/contracts', '/api/rfps', '/api/communities', '/api/communities/deleted', '/api/communities/undo-delete', '/api/communities/join-code', '/api/messages', '/api/mentor-projects', '/api/calendar-appointments', '/api/calendar-appointments/sync-partner', '/api/calendar-reminders', '/api/calendar-secretary/overview', '/api/calendar-secretary/open-days', '/api/calendar-secretary/chat', '/api/calendar-secretary/quick-book', '/api/calendar-secretary/clear', '/api/company-registrations', '/api/notifications',
     '/api/partner-requests',
     '/api/marketplace/stores', '/api/marketplace/products', '/api/marketplace/orders', '/api/meetings',
     '/api/internships',
     '/api/vc-match/investors', '/api/vc-match/analyze', '/api/vc-match/intros'
-  ].includes(pathname) && !/^\/api\/(users|vendors|contracts|communities|mentor-projects|calendar-appointments|company-registrations|notifications|meetings|partner-requests|internships)\/[^/]+(\/read)?$/.test(pathname) &&
+  ].includes(pathname) && !/^\/api\/(users|vendors|contracts|communities|mentor-projects|calendar-appointments|calendar-reminders|company-registrations|notifications|meetings|partner-requests|internships)\/[^/]+(\/read)?$/.test(pathname) &&
       !/^\/api\/vc-match\/intros\/[^/]+$/.test(pathname) &&
       !/^\/api\/internships\/[^/]+\/(apply|boost-bid|shortlist|award)$/.test(pathname) &&
       !/^\/api\/internships\/applications\/[^/]+\/cv$/.test(pathname) &&
@@ -2004,13 +2004,14 @@ const server = http.createServer(async (req, res) => {
       notes: a.notes,
       status: a.status,
       syncedFromPartner: Boolean(a.synced_from_partner),
+      reminderMinutes: a.reminder_minutes !== undefined && a.reminder_minutes !== null ? Number(a.reminder_minutes) : 30,
       briefing: a.briefing_json ? JSON.parse(a.briefing_json) : null,
       createdAt: a.created_at
     }));
     return sendJSON(res, 200, result);
   }
 
-  // POST /api/calendar-appointments — Create business appointment
+  // POST /api/calendar-appointments — Create business appointment (with optional auto-reminder)
   if (req.method === 'POST' && pathname === '/api/calendar-appointments') {
     try {
       const data = await parseBody(req);
@@ -2020,13 +2021,15 @@ const server = http.createServer(async (req, res) => {
       const id = 'apt-' + crypto.randomUUID();
       const partnerName = data.partnerName || 'SEN Partner';
       const partnerAvatar = data.partnerAvatar || (partnerName.split(' ').map(n => n[0]).join('').slice(0, 2)).toUpperCase();
+      const reminderMinutes = data.reminderMinutes !== undefined ? Math.max(0, Number(data.reminderMinutes) || 0) : 30;
+      const startTime = data.startTime || '10:00 AM';
 
       db.prepare(`
         INSERT INTO calendar_appointments (
           id, user_id, partner_id, partner_name, partner_role, partner_avatar,
           title, appointment_date, start_time, end_time, type, location, meeting_link,
-          notes, status, synced_from_partner, briefing_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          notes, status, synced_from_partner, reminder_minutes, briefing_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         authUser ? authUser.id : 'usr-admin',
@@ -2036,7 +2039,7 @@ const server = http.createServer(async (req, res) => {
         partnerAvatar,
         data.title.trim(),
         data.appointmentDate,
-        data.startTime || '10:00 AM',
+        startTime,
         data.endTime || '10:45 AM',
         data.type || 'partner_sync',
         data.location || 'Virtual Deal Studio',
@@ -2044,6 +2047,7 @@ const server = http.createServer(async (req, res) => {
         data.notes || '',
         data.status || 'confirmed',
         data.syncedFromPartner ? 1 : 0,
+        reminderMinutes,
         JSON.stringify(generateAiBriefing({
           id,
           partner_name: partnerName,
@@ -2051,14 +2055,34 @@ const server = http.createServer(async (req, res) => {
           partner_avatar: partnerAvatar,
           title: data.title.trim(),
           appointment_date: data.appointmentDate,
-          start_time: data.startTime || '10:00 AM',
+          start_time: startTime,
           end_time: data.endTime || '10:45 AM',
           type: data.type || 'partner_sync',
           notes: data.notes || ''
         }))
       );
 
-      return sendJSON(res, 201, { id, title: data.title, message: 'Appointment scheduled successfully!' });
+      let createdReminderId = null;
+      if (reminderMinutes > 0) {
+        createdReminderId = 'rem-' + crypto.randomUUID();
+        db.prepare(`
+          INSERT INTO calendar_reminders (
+            id, user_id, appointment_id, title, reminder_date, reminder_time,
+            lead_minutes, priority, channel, notes, status, created_by_agent
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'high', 'both', ?, 'active', 0)
+        `).run(
+          createdReminderId,
+          authUser ? authUser.id : 'usr-admin',
+          id,
+          `Upcoming: ${data.title.trim()}`,
+          data.appointmentDate,
+          startTime,
+          reminderMinutes,
+          `Auto-reminder ${reminderMinutes} min before meeting with ${partnerName}.`
+        );
+      }
+
+      return sendJSON(res, 201, { id, reminderId: createdReminderId, title: data.title, message: 'Appointment scheduled successfully!' });
     } catch (e) {
       return sendJSON(res, 500, { error: 'Failed to schedule appointment: ' + e.message });
     }
@@ -2233,11 +2257,327 @@ const server = http.createServer(async (req, res) => {
     try {
       const parts = pathname.split('/');
       const id = parts[3];
+      db.prepare('DELETE FROM calendar_reminders WHERE appointment_id = ?').run(id);
       db.prepare('DELETE FROM calendar_appointments WHERE id = ?').run(id);
       return sendJSON(res, 200, { id, message: 'Appointment removed from calendar!' });
     } catch (e) {
       return sendJSON(res, 500, { error: 'Failed to remove appointment: ' + e.message });
     }
+  }
+
+  // ==========================================================================
+  // CALENDAR REMINDERS & "MY SECRETARY" AI CALENDAR AGENT API
+  // ==========================================================================
+  function serializeCalendarReminder(r) {
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const isToday = r.reminder_date === todayStr;
+    const isOverdue = r.status === 'active' && r.reminder_date < todayStr;
+    return {
+      id: r.id,
+      userId: r.user_id || '',
+      appointmentId: r.appointment_id || '',
+      title: r.title,
+      reminderDate: r.reminder_date,
+      reminderTime: r.reminder_time,
+      leadMinutes: Number(r.lead_minutes) || 0,
+      priority: r.priority || 'high',
+      channel: r.channel || 'both',
+      notes: r.notes || '',
+      status: r.status || 'active',
+      snoozedUntil: r.snoozed_until || '',
+      createdByAgent: Boolean(r.created_by_agent),
+      isToday,
+      isOverdue,
+      createdAt: r.created_at
+    };
+  }
+
+  function broadcastCalendarEvent(type, extra = {}) {
+    const payload = JSON.stringify({ type, timestamp: Date.now(), ...extra });
+    wss.clients.forEach(client => {
+      if (client.readyState === 1) {
+        try { client.send(payload); } catch (e) {}
+      }
+    });
+  }
+
+  // GET /api/calendar-reminders
+  if (req.method === 'GET' && pathname === '/api/calendar-reminders') {
+    const rows = db.prepare('SELECT * FROM calendar_reminders ORDER BY CASE status WHEN \'active\' THEN 0 WHEN \'snoozed\' THEN 1 ELSE 2 END, reminder_date ASC, reminder_time ASC').all();
+    return sendJSON(res, 200, rows.map(serializeCalendarReminder));
+  }
+
+  // POST /api/calendar-reminders
+  if (req.method === 'POST' && pathname === '/api/calendar-reminders') {
+    try {
+      const data = await parseBody(req);
+      if (typeof data.title !== 'string' || !data.title.trim()) return sendJSON(res, 400, { error: 'Reminder title is required' });
+      if (typeof data.reminderDate !== 'string' || !data.reminderDate.trim()) return sendJSON(res, 400, { error: 'Reminder date is required' });
+      const priority = ['normal', 'high', 'urgent'].includes(data.priority) ? data.priority : 'high';
+      const leadMinutes = Math.max(0, Math.min(10080, Number(data.leadMinutes ?? 30) || 0));
+      const reminderTime = (typeof data.reminderTime === 'string' && data.reminderTime.trim()) ? data.reminderTime.trim().slice(0, 30) : '09:00 AM';
+      const notes = typeof data.notes === 'string' ? data.notes.trim().slice(0, 800) : '';
+      const id = 'rem-' + crypto.randomUUID();
+
+      db.prepare(`
+        INSERT INTO calendar_reminders (
+          id, user_id, appointment_id, title, reminder_date, reminder_time,
+          lead_minutes, priority, channel, notes, status, created_by_agent
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'both', ?, 'active', 0)
+      `).run(
+        id,
+        authUser ? authUser.id : 'usr-admin',
+        typeof data.appointmentId === 'string' ? data.appointmentId.trim() : '',
+        data.title.trim().slice(0, 200),
+        data.reminderDate.trim().slice(0, 20),
+        reminderTime,
+        leadMinutes,
+        priority,
+        notes
+      );
+
+      const created = serializeCalendarReminder(db.prepare('SELECT * FROM calendar_reminders WHERE id = ?').get(id));
+      broadcastCalendarEvent('calendar_reminder_updated', { reminder: created, action: 'created' });
+      return sendJSON(res, 201, { message: 'Calendar reminder set!', id, reminder: created });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // PUT /api/calendar-reminders/:id — Update, complete, or snooze a reminder
+  if (req.method === 'PUT' && /^\/api\/calendar-reminders\/[^/]+$/.test(pathname)) {
+    try {
+      const id = pathname.split('/')[3];
+      const existing = db.prepare('SELECT * FROM calendar_reminders WHERE id = ?').get(id);
+      if (!existing) return sendJSON(res, 404, { error: 'Reminder not found' });
+      const data = await parseBody(req);
+
+      let nextStatus = existing.status;
+      if (data.status && ['active', 'snoozed', 'triggered', 'completed'].includes(data.status)) {
+        nextStatus = data.status;
+      }
+      let snoozedUntil = existing.snoozed_until || '';
+      if (data.snoozeMinutes && Number(data.snoozeMinutes) > 0) {
+        nextStatus = 'snoozed';
+        snoozedUntil = new Date(Date.now() + Number(data.snoozeMinutes) * 60000).toISOString();
+      } else if (nextStatus === 'completed' || nextStatus === 'active') {
+        snoozedUntil = '';
+      }
+
+      db.prepare(`
+        UPDATE calendar_reminders
+        SET title = COALESCE(?, title),
+            reminder_date = COALESCE(?, reminder_date),
+            reminder_time = COALESCE(?, reminder_time),
+            priority = COALESCE(?, priority),
+            notes = COALESCE(?, notes),
+            status = ?,
+            snoozed_until = ?
+        WHERE id = ?
+      `).run(
+        typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 200) : null,
+        typeof data.reminderDate === 'string' && data.reminderDate.trim() ? data.reminderDate.trim().slice(0, 20) : null,
+        typeof data.reminderTime === 'string' && data.reminderTime.trim() ? data.reminderTime.trim().slice(0, 30) : null,
+        ['normal', 'high', 'urgent'].includes(data.priority) ? data.priority : null,
+        typeof data.notes === 'string' ? data.notes.trim().slice(0, 800) : null,
+        nextStatus,
+        snoozedUntil,
+        id
+      );
+
+      const updated = serializeCalendarReminder(db.prepare('SELECT * FROM calendar_reminders WHERE id = ?').get(id));
+      broadcastCalendarEvent('calendar_reminder_updated', { reminder: updated, action: 'updated' });
+      return sendJSON(res, 200, { message: 'Reminder updated!', reminder: updated });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // DELETE /api/calendar-reminders/:id
+  if (req.method === 'DELETE' && /^\/api\/calendar-reminders\/[^/]+$/.test(pathname)) {
+    try {
+      const id = pathname.split('/')[3];
+      const existing = db.prepare('SELECT id FROM calendar_reminders WHERE id = ?').get(id);
+      if (!existing) return sendJSON(res, 404, { error: 'Reminder not found' });
+      db.prepare('DELETE FROM calendar_reminders WHERE id = ?').run(id);
+      broadcastCalendarEvent('calendar_reminder_updated', { id, action: 'deleted' });
+      return sendJSON(res, 200, { message: 'Reminder removed!', id });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // GET /api/calendar-secretary/open-days — Suggested open business days & available slots
+  if (req.method === 'GET' && pathname === '/api/calendar-secretary/open-days') {
+    const openData = suggestOpenCalendarDays(14, false);
+    return sendJSON(res, 200, openData);
+  }
+
+  // GET /api/calendar-secretary/overview — Full live state for "My Secretary" AI Agent
+  if (req.method === 'GET' && pathname === '/api/calendar-secretary/overview') {
+    const openData = suggestOpenCalendarDays(14, false);
+    const reminders = db.prepare('SELECT * FROM calendar_reminders ORDER BY CASE status WHEN \'active\' THEN 0 WHEN \'snoozed\' THEN 1 ELSE 2 END, reminder_date ASC, reminder_time ASC')
+      .all().map(serializeCalendarReminder);
+    const messages = db.prepare('SELECT * FROM secretary_messages ORDER BY rowid ASC LIMIT 60').all().map(m => {
+      let actions = [];
+      try { actions = JSON.parse(m.actions_json || '[]'); } catch (e) {}
+      return {
+        id: m.id,
+        sender: m.sender,
+        message: m.message,
+        actions,
+        createdAt: m.created_at
+      };
+    });
+    const activeReminders = reminders.filter(r => r.status === 'active' || r.status === 'snoozed');
+    const dueReminders = activeReminders.filter(r => r.isToday || r.isOverdue);
+    return sendJSON(res, 200, {
+      agentName: 'My Secretary',
+      status: 'online',
+      activeRemindersCount: activeReminders.length,
+      dueRemindersCount: dueReminders.length,
+      dueReminders,
+      reminders,
+      openDays: openData.recommended,
+      allDays: openData.chronological,
+      messages
+    });
+  }
+
+  // POST /api/calendar-secretary/chat — Send command/question to "My Secretary" AI Agent
+  if (req.method === 'POST' && pathname === '/api/calendar-secretary/chat') {
+    try {
+      const data = await parseBody(req);
+      if (typeof data.message !== 'string' || !data.message.trim()) {
+        return sendJSON(res, 400, { error: 'Please type a request for My Secretary' });
+      }
+      const prompt = data.message.trim().slice(0, 1200);
+      const userMsgId = 'sec-u-' + crypto.randomUUID();
+      db.prepare(`
+        INSERT INTO secretary_messages (id, user_id, sender, message, actions_json)
+        VALUES (?, ?, 'user', ?, '[]')
+      `).run(userMsgId, authUser ? authUser.id : 'usr-admin', prompt);
+
+      const agentResult = runMySecretaryAgent(authUser, prompt);
+      const botMsgId = 'sec-a-' + crypto.randomUUID();
+      db.prepare(`
+        INSERT INTO secretary_messages (id, user_id, sender, message, actions_json)
+        VALUES (?, ?, 'secretary', ?, ?)
+      `).run(botMsgId, authUser ? authUser.id : 'usr-admin', agentResult.reply, JSON.stringify(agentResult.actions || []));
+
+      if (agentResult.createdAppointment || agentResult.createdReminder) {
+        broadcastCalendarEvent('calendar_reminder_updated', {
+          intent: agentResult.intent,
+          appointmentId: agentResult.createdAppointment ? agentResult.createdAppointment.id : null,
+          reminderId: agentResult.createdReminder ? agentResult.createdReminder.id : null
+        });
+      }
+
+      return sendJSON(res, 200, {
+        userMessageId: userMsgId,
+        secretaryMessageId: botMsgId,
+        intent: agentResult.intent,
+        reply: agentResult.reply,
+        actions: agentResult.actions || [],
+        openDays: agentResult.openDays || [],
+        createdAppointment: agentResult.createdAppointment || null,
+        createdReminder: agentResult.createdReminder ? serializeCalendarReminder(agentResult.createdReminder) : null
+      });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // POST /api/calendar-secretary/quick-book — 1-click schedule into a My Secretary suggested open day
+  if (req.method === 'POST' && pathname === '/api/calendar-secretary/quick-book') {
+    try {
+      const data = await parseBody(req);
+      if (!data.date || typeof data.date !== 'string') return sendJSON(res, 400, { error: 'Target open date is required' });
+      const title = (typeof data.title === 'string' && data.title.trim()) ? data.title.trim().slice(0, 180) : 'Executive Partner Strategy Sync';
+      const partnerName = (typeof data.partnerName === 'string' && data.partnerName.trim()) ? data.partnerName.trim().slice(0, 120) : 'SEN Executive Partner';
+      const startTime = (typeof data.startTime === 'string' && data.startTime.trim()) ? data.startTime.trim().slice(0, 20) : '10:30 AM';
+      const endTime = (typeof data.endTime === 'string' && data.endTime.trim()) ? data.endTime.trim().slice(0, 20) : '11:15 AM';
+      const aptType = ['partner_sync', 'rfp_review', 'escrow_closing', 'mentorship'].includes(data.type) ? data.type : 'partner_sync';
+      const aptId = 'apt-' + crypto.randomUUID();
+      const partnerAvatar = partnerName.split(/\s+/).map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'SP';
+      const notes = (typeof data.notes === 'string' && data.notes.trim())
+        ? data.notes.trim().slice(0, 800)
+        : `Booked into an open calendar slot recommended by My Secretary AI.`;
+
+      db.prepare(`
+        INSERT INTO calendar_appointments (
+          id, user_id, partner_id, partner_name, partner_role, partner_avatar,
+          title, appointment_date, start_time, end_time, type, location, meeting_link,
+          notes, status, synced_from_partner, reminder_minutes, briefing_json
+        ) VALUES (?, ?, ?, ?, 'Commercial Partner', ?, ?, ?, ?, ?, ?, 'Virtual Deal Studio', ?, ?, 'confirmed', 0, 30, ?)
+      `).run(
+        aptId,
+        authUser ? authUser.id : 'usr-admin',
+        'partner-' + crypto.randomUUID().slice(0, 8),
+        partnerName,
+        partnerAvatar,
+        title,
+        data.date.trim(),
+        startTime,
+        endTime,
+        aptType,
+        `https://sen.network/meet/${aptId.slice(-6)}`,
+        notes,
+        JSON.stringify(generateAiBriefing({
+          id: aptId,
+          partner_name: partnerName,
+          partner_role: 'Commercial Partner',
+          partner_avatar: partnerAvatar,
+          title,
+          appointment_date: data.date.trim(),
+          start_time: startTime,
+          end_time: endTime,
+          type: aptType,
+          notes
+        }))
+      );
+
+      const remId = 'rem-' + crypto.randomUUID();
+      db.prepare(`
+        INSERT INTO calendar_reminders (
+          id, user_id, appointment_id, title, reminder_date, reminder_time,
+          lead_minutes, priority, channel, notes, status, created_by_agent
+        ) VALUES (?, ?, ?, ?, ?, ?, 30, 'high', 'both', ?, 'active', 1)
+      `).run(remId, authUser ? authUser.id : 'usr-admin', aptId, `Upcoming: ${title}`, data.date.trim(), startTime, `Auto-reminder set by My Secretary 30 min before ${title}.`);
+
+      const confirmText = `Booked your open slot! **${title}** with **${partnerName}** is confirmed for **${data.date.trim()}** (${startTime} – ${endTime}) with an automatic 30-minute reminder 🔔.`;
+      db.prepare(`
+        INSERT INTO secretary_messages (id, user_id, sender, message, actions_json)
+        VALUES (?, ?, 'secretary', ?, ?)
+      `).run('sec-qb-' + crypto.randomUUID(), authUser ? authUser.id : 'usr-admin', confirmText, JSON.stringify([
+        { type: 'appointment_scheduled', id: aptId, title, date: data.date.trim(), startTime, endTime, partnerName }
+      ]));
+
+      broadcastCalendarEvent('calendar_reminder_updated', { appointmentId: aptId, reminderId: remId, action: 'quick_booked' });
+
+      return sendJSON(res, 201, {
+        message: 'Open slot booked with auto-reminder!',
+        appointmentId: aptId,
+        reminderId: remId,
+        reply: confirmText
+      });
+    } catch (err) {
+      return sendParseError(res, err);
+    }
+  }
+
+  // POST /api/calendar-secretary/clear — Reset My Secretary chat thread
+  if (req.method === 'POST' && pathname === '/api/calendar-secretary/clear') {
+    db.prepare('DELETE FROM secretary_messages').run();
+    const openInfo = suggestOpenCalendarDays(14, false);
+    const topOpen = openInfo.recommended.slice(0, 2);
+    const freshMsg = `Fresh workspace ready! I'm **My Secretary**. Ask me to set a reminder, book an appointment, or pick from your open days (${topOpen.map(d => d.label).join(', ') || 'available'}).`;
+    db.prepare(`
+      INSERT INTO secretary_messages (id, user_id, sender, message, actions_json)
+      VALUES (?, ?, 'secretary', ?, '[]')
+    `).run('sec-reset-' + crypto.randomUUID(), authUser ? authUser.id : 'usr-admin', freshMsg);
+    return sendJSON(res, 200, { message: 'Conversation reset', reply: freshMsg });
   }
 
 

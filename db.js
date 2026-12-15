@@ -3481,6 +3481,561 @@ try {
   console.error('Contracts bidding room & verification seed skipped:', e.message);
 }
 
+// ============================================================================
+// CALENDAR REMINDERS & "MY SECRETARY" AI CALENDAR AGENT ENGINE
+// ============================================================================
+try { db.exec("ALTER TABLE calendar_appointments ADD COLUMN reminder_minutes INTEGER DEFAULT 30;"); } catch (e) {}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS calendar_reminders (
+    id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT '',
+    appointment_id TEXT DEFAULT '',
+    title TEXT NOT NULL,
+    reminder_date TEXT NOT NULL,
+    reminder_time TEXT NOT NULL DEFAULT '09:00 AM',
+    lead_minutes INTEGER DEFAULT 30,
+    priority TEXT NOT NULL DEFAULT 'high',
+    channel TEXT NOT NULL DEFAULT 'both',
+    notes TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    snoozed_until TEXT DEFAULT '',
+    created_by_agent INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS secretary_messages (
+    id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT '',
+    sender TEXT NOT NULL,
+    message TEXT NOT NULL,
+    actions_json TEXT DEFAULT '[]',
+    created_at TEXT DEFAULT (datetime('now'))
+  );
+`);
+
+function formatYMD(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseTimeToMinutes(timeStr) {
+  if (!timeStr) return 540; // 9:00 AM default
+  const raw = String(timeStr).trim().toUpperCase();
+  const m12 = raw.match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/);
+  if (m12) {
+    let h = parseInt(m12[1], 10);
+    const mins = parseInt(m12[2] || '0', 10);
+    const meridiem = m12[3];
+    if (meridiem === 'PM' && h !== 12) h += 12;
+    if (meridiem === 'AM' && h === 12) h = 0;
+    return h * 60 + mins;
+  }
+  const m24 = raw.match(/^(\d{1,2}):(\d{2})$/);
+  if (m24) {
+    return parseInt(m24[1], 10) * 60 + parseInt(m24[2], 10);
+  }
+  return 540;
+}
+
+function minutesTo12h(totalMins) {
+  const clamped = ((totalMins % 1440) + 1440) % 1440;
+  let h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12;
+  if (h === 0) h = 12;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+}
+
+function suggestOpenCalendarDays(daysAhead = 14, includeWeekends = false) {
+  const now = new Date();
+  const baseDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const monthAbbrs = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  const allApts = db.prepare('SELECT appointment_date, start_time, end_time, title, status FROM calendar_appointments').all();
+  const allRems = db.prepare("SELECT reminder_date, reminder_time, title, status FROM calendar_reminders WHERE status != 'completed'").all();
+
+  const standardSlots = [
+    { start: '09:00 AM', end: '09:45 AM', mins: 540 },
+    { start: '10:30 AM', end: '11:15 AM', mins: 630 },
+    { start: '01:30 PM', end: '02:15 PM', mins: 810 },
+    { start: '03:00 PM', end: '03:45 PM', mins: 900 },
+    { start: '04:30 PM', end: '05:15 PM', mins: 990 }
+  ];
+
+  const results = [];
+  const limit = Math.max(3, Math.min(30, Number(daysAhead) || 14));
+
+  for (let offset = 0; offset < limit; offset++) {
+    const dt = new Date(baseDay.getFullYear(), baseDay.getMonth(), baseDay.getDate() + offset);
+    const dow = dt.getDay();
+    const isWeekend = dow === 0 || dow === 6;
+    if (isWeekend && !includeWeekends) continue;
+
+    const dateStr = formatYMD(dt);
+    const dayApts = allApts.filter(a => a.appointment_date === dateStr && a.status !== 'cancelled');
+    const dayRems = allRems.filter(r => r.reminder_date === dateStr);
+
+    const occupiedRanges = dayApts.map(a => {
+      const s = parseTimeToMinutes(a.start_time);
+      const e = a.end_time ? parseTimeToMinutes(a.end_time) : s + 45;
+      return [s, Math.max(s + 30, e)];
+    });
+
+    const freeSlots = standardSlots.filter(slot => {
+      const slotStart = slot.mins;
+      const slotEnd = slot.mins + 45;
+      return !occupiedRanges.some(([os, oe]) => slotStart < oe && slotEnd > os);
+    }).map(s => ({ startTime: s.start, endTime: s.end }));
+
+    const availability = dayApts.length === 0
+      ? 'wide_open'
+      : (dayApts.length === 1 ? 'light' : (freeSlots.length > 0 ? 'partial' : 'full'));
+
+    const friendlyRel = offset === 0 ? 'Today' : (offset === 1 ? 'Tomorrow' : dayNames[dow]);
+    results.push({
+      date: dateStr,
+      dayName: dayNames[dow],
+      label: `${friendlyRel}, ${monthAbbrs[dt.getMonth()]} ${dt.getDate()}`,
+      isWeekend,
+      appointmentCount: dayApts.length,
+      reminderCount: dayRems.length,
+      availability,
+      availabilityLabel: availability === 'wide_open' ? 'Wide Open' : (availability === 'light' ? 'Light Schedule' : (availability === 'partial' ? 'Limited Slots' : 'Fully Booked')),
+      recommendedSlot: freeSlots[0] || null,
+      freeSlots,
+      existingTitles: dayApts.map(a => a.title)
+    });
+  }
+
+  // Sort so wide_open days come first, then light, then chronological
+  const rank = { wide_open: 0, light: 1, partial: 2, full: 3 };
+  const ranked = results.slice().sort((a, b) => {
+    if (rank[a.availability] !== rank[b.availability]) return rank[a.availability] - rank[b.availability];
+    return a.date.localeCompare(b.date);
+  });
+
+  return {
+    chronological: results,
+    recommended: ranked.filter(d => d.freeSlots.length > 0).slice(0, 6)
+  };
+}
+
+function parseNaturalDateFromText(text) {
+  const lower = String(text || '').toLowerCase();
+  const now = new Date();
+  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const isoMatch = lower.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+  if (isoMatch) return isoMatch[1];
+
+  if (/\btoday\b/.test(lower)) return formatYMD(base);
+  if (/\btomorrow\b|\btmrw\b|\btmr\b/.test(lower)) {
+    base.setDate(base.getDate() + 1);
+    return formatYMD(base);
+  }
+  const inDaysMatch = lower.match(/\bin\s+(\d{1,2})\s+days?\b/);
+  if (inDaysMatch) {
+    base.setDate(base.getDate() + parseInt(inDaysMatch[1], 10));
+    return formatYMD(base);
+  }
+
+  const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  for (let i = 0; i < weekdays.length; i++) {
+    const rx = new RegExp(`\\b(?:next\\s+)?${weekdays[i]}\\b`);
+    if (rx.test(lower)) {
+      let diff = (i - base.getDay() + 7) % 7;
+      if (diff === 0 || lower.includes(`next ${weekdays[i]}`)) diff = diff === 0 ? 7 : diff;
+      base.setDate(base.getDate() + diff);
+      return formatYMD(base);
+    }
+  }
+
+  const months = {
+    jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
+    may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7,
+    sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11
+  };
+  const monthDayMatch = lower.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b/);
+  if (monthDayMatch) {
+    const mIdx = months[monthDayMatch[1]];
+    const dNum = parseInt(monthDayMatch[2], 10);
+    let yr = base.getFullYear();
+    const candidate = new Date(yr, mIdx, dNum);
+    if (candidate < base) candidate.setFullYear(yr + 1);
+    return formatYMD(candidate);
+  }
+
+  return null;
+}
+
+function parseNaturalTimeFromText(text) {
+  const raw = String(text || '');
+  const m12 = raw.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  if (m12) {
+    let h = parseInt(m12[1], 10);
+    const min = parseInt(m12[2] || '0', 10);
+    const ap = m12[3].toUpperCase();
+    if (h >= 1 && h <= 12 && min >= 0 && min < 60) {
+      return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')} ${ap}`;
+    }
+  }
+  const m24 = raw.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  if (m24) {
+    const total = parseInt(m24[1], 10) * 60 + parseInt(m24[2], 10);
+    return minutesTo12h(total);
+  }
+  if (/\bmorning\b/i.test(raw)) return '09:30 AM';
+  if (/\bafternoon\b/i.test(raw)) return '02:00 PM';
+  if (/\bevening\b/i.test(raw)) return '05:00 PM';
+  return null;
+}
+
+function runMySecretaryAgent(user, promptText) {
+  const userId = (user && user.id) || 'usr-admin';
+  const userName = (user && user.name) ? user.name.split(/\s+/)[0] : 'Director';
+  const text = String(promptText || '').trim();
+  const lower = text.toLowerCase();
+
+  const openInfo = suggestOpenCalendarDays(14, lower.includes('weekend'));
+  const todayStr = formatYMD(new Date());
+  const allApts = db.prepare('SELECT * FROM calendar_appointments ORDER BY appointment_date ASC, start_time ASC').all();
+  const upcomingApts = allApts.filter(a => a.appointment_date >= todayStr && a.status !== 'cancelled');
+  const activeReminders = db.prepare("SELECT * FROM calendar_reminders WHERE status IN ('active', 'snoozed') ORDER BY reminder_date ASC, reminder_time ASC").all();
+
+  // Intent 1: SET A REMINDER
+  const isReminderIntent = /\b(remind|reminder|don'?t forget|alert me|notify me|ping me|set a reminder|add reminder)\b/i.test(lower)
+    && !/\b(show|list|what|check|my)\s+(my\s+)?reminders?\b/i.test(lower);
+
+  if (isReminderIntent) {
+    const parsedDate = parseNaturalDateFromText(text) || (openInfo.chronological[0] ? openInfo.chronological[0].date : todayStr);
+    const parsedTime = parseNaturalTimeFromText(text) || '09:00 AM';
+    const priority = /\b(urgent|asap|critical|immediately|important)\b/i.test(lower) ? 'urgent' : 'high';
+
+    // Extract clean reminder title
+    let cleanTitle = text
+      .replace(/^(please\s+)?(my\s+secretary[,:]?\s*)?(set\s+(?:a\s+)?reminder\s*(?:to|for|about)?\b|remind\s+me\s*(?:to|about|for)?\b|don'?t\s+forget\s*(?:to)?\b|alert\s+me\s*(?:to|about)?\b|notify\s+me\s*(?:to|about)?\b)\s*/i, '')
+      .replace(/\b(today|tomorrow|tmrw|tmr|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+20\d{2}-\d{2}-\d{2}|in\s+\d{1,2}\s+days?)\b/gi, '')
+      .replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, '')
+      .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, '')
+      .replace(/\b(in\s+the\s+)?(morning|afternoon|evening)\b/gi, '')
+      .replace(/^\s*(to|about|for)\b\s*/i, '')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '');
+
+    if (!cleanTitle || cleanTitle.length < 3) {
+      cleanTitle = 'Executive Calendar Follow-up';
+    } else {
+      cleanTitle = cleanTitle.charAt(0).toUpperCase() + cleanTitle.slice(1);
+    }
+
+    const remId = 'rem-' + crypto.randomUUID();
+    db.prepare(`
+      INSERT INTO calendar_reminders (
+        id, user_id, appointment_id, title, reminder_date, reminder_time,
+        lead_minutes, priority, channel, notes, status, created_by_agent
+      ) VALUES (?, ?, '', ?, ?, ?, 15, ?, 'both', ?, 'active', 1)
+    `).run(remId, userId, cleanTitle, parsedDate, parsedTime, priority, `Scheduled by My Secretary from: "${text.slice(0, 180)}"`);
+
+    const notifId = 'notif-' + crypto.randomUUID();
+    try {
+      db.prepare(`
+        INSERT INTO notifications (id, user_id, title, body, category, is_read, action_tab, action_mode)
+        VALUES (?, ?, ?, ?, 'Calendar Reminder 🔔', 0, 'calendar', 'month')
+      `).run(notifId, userId, `🔔 Reminder Set: ${cleanTitle}`, `My Secretary set a ${priority} reminder for ${parsedDate} at ${parsedTime}.`);
+    } catch (e) {}
+
+    const createdReminder = db.prepare('SELECT * FROM calendar_reminders WHERE id = ?').get(remId);
+    const reply = `Done, ${userName}! I've set a ${priority === 'urgent' ? '🔥 urgent' : '🔔 high-priority'} reminder:\n\n• **${cleanTitle}**\n• **Date:** ${parsedDate} at **${parsedTime}**\n• **Alert:** 15 minutes before via in-app banner & notification bar\n\nI'll make sure you don't miss it.`;
+
+    return {
+      intent: 'create_reminder',
+      reply,
+      createdReminder,
+      actions: [
+        { type: 'reminder_created', id: remId, title: cleanTitle, date: parsedDate, time: parsedTime, priority }
+      ],
+      openDays: openInfo.recommended
+    };
+  }
+
+  // Intent 2: SCHEDULE AN APPOINTMENT
+  const isScheduleIntent = /\b(schedule|book|arrange|set up|create|add)\b.*\b(meeting|appointment|call|sync|session|review|closing|mentorship|catch-?up|intro)\b/i.test(lower)
+    || /\b(meeting|appointment|call|sync)\s+with\b/i.test(lower);
+
+  if (isScheduleIntent) {
+    let targetDate = parseNaturalDateFromText(text);
+    let chosenDay = null;
+    if (targetDate) {
+      chosenDay = openInfo.chronological.find(d => d.date === targetDate) || null;
+    } else if (openInfo.recommended.length > 0) {
+      chosenDay = openInfo.recommended[0];
+      targetDate = chosenDay.date;
+    } else {
+      const tmr = new Date();
+      tmr.setDate(tmr.getDate() + 1);
+      targetDate = formatYMD(tmr);
+    }
+
+    let startTime = parseNaturalTimeFromText(text);
+    if (!startTime) {
+      startTime = (chosenDay && chosenDay.recommendedSlot) ? chosenDay.recommendedSlot.startTime : '10:30 AM';
+    }
+    const startMins = parseTimeToMinutes(startTime);
+    const endTime = minutesTo12h(startMins + 45);
+
+    // Extract partner name ("with <Partner>")
+    let partnerName = 'SEN Partner';
+    const withMatch = text.match(/\bwith\s+([A-Z][a-zA-Z0-9&'.-]*(?:\s+[A-Z][a-zA-Z0-9&'.-]*){0,2})/);
+    if (withMatch) {
+      partnerName = withMatch[1].replace(/\b(On|At|Tomorrow|Today|Next|For|About|In)\b.*$/i, '').trim() || 'SEN Partner';
+    } else {
+      const withLower = text.match(/\bwith\s+([a-z][a-z0-9&'.-]*(?:\s+[a-z][a-z0-9&'.-]*)?)/i);
+      if (withLower) {
+        const candidate = withLower[1].replace(/\b(on|at|tomorrow|today|next|for|about|in)\b.*$/i, '').trim();
+        if (candidate && candidate.length > 1) {
+          partnerName = candidate.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+        }
+      }
+    }
+
+    // Match partner against vendors table if possible
+    const matchedVendor = db.prepare('SELECT id, name, company, type, photo FROM vendors WHERE lower(name) LIKE ? OR lower(company) LIKE ? LIMIT 1')
+      .get(`%${partnerName.toLowerCase()}%`, `%${partnerName.toLowerCase()}%`);
+    const resolvedPartnerId = matchedVendor ? matchedVendor.id : ('partner-' + crypto.randomUUID().slice(0, 8));
+    const resolvedPartnerName = matchedVendor ? matchedVendor.name : partnerName;
+    const resolvedPartnerRole = matchedVendor ? `${matchedVendor.company || matchedVendor.type}` : 'Commercial Partner';
+    const resolvedAvatar = (matchedVendor && matchedVendor.photo && matchedVendor.photo.length <= 3)
+      ? matchedVendor.photo
+      : resolvedPartnerName.split(/\s+/).map(n => n[0]).join('').slice(0, 2).toUpperCase();
+
+    const aptType = /\brfp|bid|tender|contract\b/i.test(lower) ? 'rfp_review'
+      : (/\bescrow|payout|closing|payment\b/i.test(lower) ? 'escrow_closing'
+      : (/\bmentor|coaching|advisor\b/i.test(lower) ? 'mentorship' : 'partner_sync'));
+
+    // Build crisp title
+    let title = '';
+    const aboutMatch = text.match(/\b(?:about|regarding|for|re:)\s+([^,.!?]+)/i);
+    if (aboutMatch) {
+      const topic = aboutMatch[1].replace(/\b(today|tomorrow|at\s+\d.*|on\s+\w.*)$/i, '').trim();
+      title = topic ? `${topic.charAt(0).toUpperCase() + topic.slice(1)} — ${resolvedPartnerName}` : '';
+    }
+    if (!title) {
+      const typeTitles = {
+        rfp_review: `RFP & Contract Review with ${resolvedPartnerName}`,
+        escrow_closing: `Escrow Closing Session with ${resolvedPartnerName}`,
+        mentorship: `Executive Mentorship Session with ${resolvedPartnerName}`,
+        partner_sync: `Executive Partner Sync with ${resolvedPartnerName}`
+      };
+      title = typeTitles[aptType];
+    }
+
+    const aptId = 'apt-' + crypto.randomUUID();
+    const notes = `Scheduled automatically by My Secretary AI. Request: "${text.slice(0, 200)}"`;
+    const briefing = generateAiBriefing({
+      id: aptId,
+      partner_name: resolvedPartnerName,
+      partner_role: resolvedPartnerRole,
+      partner_avatar: resolvedAvatar,
+      title,
+      appointment_date: targetDate,
+      start_time: startTime,
+      end_time: endTime,
+      type: aptType,
+      notes
+    });
+
+    db.prepare(`
+      INSERT INTO calendar_appointments (
+        id, user_id, partner_id, partner_name, partner_role, partner_avatar,
+        title, appointment_date, start_time, end_time, type, location, meeting_link,
+        notes, status, synced_from_partner, reminder_minutes, briefing_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Virtual Deal Studio', ?, ?, 'confirmed', 0, 30, ?)
+    `).run(
+      aptId, userId, resolvedPartnerId, resolvedPartnerName, resolvedPartnerRole, resolvedAvatar,
+      title, targetDate, startTime, endTime, aptType,
+      `https://sen.network/meet/${aptId.slice(-6)}`, notes, JSON.stringify(briefing)
+    );
+
+    // Automatically attach a 30-min advance reminder!
+    const remId = 'rem-' + crypto.randomUUID();
+    db.prepare(`
+      INSERT INTO calendar_reminders (
+        id, user_id, appointment_id, title, reminder_date, reminder_time,
+        lead_minutes, priority, channel, notes, status, created_by_agent
+      ) VALUES (?, ?, ?, ?, ?, ?, 30, 'high', 'both', ?, 'active', 1)
+    `).run(remId, userId, aptId, `Upcoming: ${title}`, targetDate, startTime, `Auto-reminder 30 mins before your meeting with ${resolvedPartnerName}.`);
+
+    const createdAppointment = db.prepare('SELECT * FROM calendar_appointments WHERE id = ?').get(aptId);
+    const createdReminder = db.prepare('SELECT * FROM calendar_reminders WHERE id = ?').get(remId);
+
+    const pickedOpenNote = !parseNaturalDateFromText(text)
+      ? ` (I automatically selected your next open business day!)`
+      : '';
+
+    const reply = `All booked, ${userName}!${pickedOpenNote}\n\n• **Meeting:** ${title}\n• **When:** ${targetDate} • **${startTime} – ${endTime}**\n• **Location:** Virtual Deal Studio\n• **Auto-Reminder:** Set for **30 minutes prior** 🔔\n• **AI Dossier:** Pre-generated and ready on the calendar card.`;
+
+    return {
+      intent: 'schedule_appointment',
+      reply,
+      createdAppointment,
+      createdReminder,
+      actions: [
+        { type: 'appointment_scheduled', id: aptId, title, date: targetDate, startTime, endTime, partnerName: resolvedPartnerName },
+        { type: 'reminder_created', id: remId, title: `Upcoming: ${title}`, date: targetDate, time: startTime, priority: 'high' }
+      ],
+      openDays: openInfo.recommended
+    };
+  }
+
+  // Intent 3: SUGGEST OPEN DAYS / AVAILABILITY
+  const isOpenDaysIntent = /\b(open\s*days?|free\s*days?|available|availability|suggest|when\s+am\s+i\s+free|empty\s+slots?|open\s+slots?|best\s+days?|next\s+open)\b/i.test(lower);
+  if (isOpenDaysIntent) {
+    const topDays = openInfo.recommended.slice(0, 5);
+    if (topDays.length === 0) {
+      return {
+        intent: 'suggest_open_days',
+        reply: `Your next 14 business days look heavily booked, ${userName}! Would you like me to check weekend availability or reschedule a lower-priority sync?`,
+        actions: [],
+        openDays: []
+      };
+    }
+
+    const lines = topDays.map((d, idx) =>
+      `${idx + 1}. **${d.label}** (${d.date}) — *${d.availabilityLabel}* • Best slots: ${d.freeSlots.slice(0, 3).map(s => s.startTime).join(', ')}`
+    ).join('\n');
+
+    const reply = `Here are your best open business days over the next 2 weeks, ${userName}:\n\n${lines}\n\nClick any **⚡ Quick-Book** button below to schedule an appointment directly into that open slot (I'll attach an automatic 30-min reminder too).`;
+
+    return {
+      intent: 'suggest_open_days',
+      reply,
+      actions: topDays.map(d => ({
+        type: 'suggest_open_day',
+        date: d.date,
+        label: d.label,
+        availability: d.availability,
+        availabilityLabel: d.availabilityLabel,
+        startTime: d.recommendedSlot ? d.recommendedSlot.startTime : '10:30 AM',
+        endTime: d.recommendedSlot ? d.recommendedSlot.endTime : '11:15 AM',
+        freeSlotsCount: d.freeSlots.length
+      })),
+      openDays: openInfo.recommended
+    };
+  }
+
+  // Intent 4: SCHEDULE / REMINDERS BRIEFING
+  const isBriefIntent = /\b(brief|summary|agenda|upcoming|today|what'?s\s+on|my\s+schedule|my\s+reminders|check\s+reminders|show\s+reminders)\b/i.test(lower);
+  if (isBriefIntent) {
+    const todayApts = upcomingApts.filter(a => a.appointment_date === todayStr);
+    const nextApts = upcomingApts.slice(0, 4);
+    const nextRems = activeReminders.slice(0, 4);
+    const bestOpen = openInfo.recommended[0];
+
+    let reply = `Here's your live executive briefing, ${userName}:\n\n`;
+    reply += `📅 **Appointments:** ${todayApts.length} today, ${upcomingApts.length} upcoming total.\n`;
+    if (nextApts.length > 0) {
+      reply += nextApts.map(a => `• ${a.appointment_date} at ${a.start_time} — **${a.title}** (${a.partner_name})`).join('\n') + '\n\n';
+    } else {
+      reply += `• No upcoming appointments scheduled yet.\n\n`;
+    }
+    reply += `🔔 **Active Reminders (${activeReminders.length}):**\n`;
+    if (nextRems.length > 0) {
+      reply += nextRems.map(r => `• ${r.reminder_date} at ${r.reminder_time} — **${r.title}** [${r.priority.toUpperCase()}]`).join('\n') + '\n\n';
+    } else {
+      reply += `• You're all caught up — no pending reminders.\n\n`;
+    }
+    if (bestOpen) {
+      reply += `🟢 **Next Wide-Open Day:** **${bestOpen.label}** (${bestOpen.date}) — ${bestOpen.freeSlots.length} open slots starting ${bestOpen.recommendedSlot?.startTime || '09:00 AM'}.`;
+    }
+
+    return {
+      intent: 'briefing',
+      reply,
+      actions: bestOpen ? [{
+        type: 'suggest_open_day',
+        date: bestOpen.date,
+        label: bestOpen.label,
+        availability: bestOpen.availability,
+        availabilityLabel: bestOpen.availabilityLabel,
+        startTime: bestOpen.recommendedSlot ? bestOpen.recommendedSlot.startTime : '10:30 AM',
+        endTime: bestOpen.recommendedSlot ? bestOpen.recommendedSlot.endTime : '11:15 AM',
+        freeSlotsCount: bestOpen.freeSlots.length
+      }] : [],
+      openDays: openInfo.recommended
+    };
+  }
+
+  // Default conversational guidance
+  const bestOpen = openInfo.recommended[0];
+  const reply = `Hello ${userName}! I'm **My Secretary**, your AI Calendar Agent. Right now you have **${upcomingApts.length} upcoming meetings** and **${activeReminders.length} active reminders**${bestOpen ? `, and your next wide-open day is **${bestOpen.label}** (${bestOpen.date})` : ''}.\n\nTry telling me:\n• *"Suggest my open days this week"*\n• *"Remind me tomorrow at 9:30 AM to review contract verification docs"*\n• *"Schedule an RFP review with Elena on my next open day at 11:00 AM"*\n• *"Brief my upcoming schedule and reminders"*`;
+
+  return {
+    intent: 'help',
+    reply,
+    actions: bestOpen ? [{
+      type: 'suggest_open_day',
+      date: bestOpen.date,
+      label: bestOpen.label,
+      availability: bestOpen.availability,
+      availabilityLabel: bestOpen.availabilityLabel,
+      startTime: bestOpen.recommendedSlot ? bestOpen.recommendedSlot.startTime : '09:00 AM',
+      endTime: bestOpen.recommendedSlot ? bestOpen.recommendedSlot.endTime : '09:45 AM',
+      freeSlotsCount: bestOpen.freeSlots.length
+    }] : [],
+    openDays: openInfo.recommended
+  };
+}
+
+// Seed starter calendar reminders + welcome secretary greeting if empty
+try {
+  const remCount = db.prepare('SELECT COUNT(*) as cnt FROM calendar_reminders').get().cnt;
+  if (remCount === 0) {
+    const today = new Date();
+    const d0 = formatYMD(today);
+    const tmr = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    const d1 = formatYMD(tmr);
+    const d3Date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 3);
+    const d3 = formatYMD(d3Date);
+
+    const insRem = db.prepare(`
+      INSERT INTO calendar_reminders (
+        id, user_id, appointment_id, title, reminder_date, reminder_time,
+        lead_minutes, priority, channel, notes, status, created_by_agent
+      ) VALUES (?, 'usr-admin', '', ?, ?, ?, ?, ?, 'both', ?, 'active', 1)
+    `);
+    insRem.run('rem-seed-1', 'Review Post-Award Backdoor Verification Docs (c3)', d0, '11:00 AM', 30, 'urgent', 'Verify GRA Tax Clearance & Signed NDA inside Contracts Verification Vault.');
+    insRem.run('rem-seed-2', 'Prepare Q1 Partner Expansion & Accra Solar Bid Notes', d1, '09:30 AM', 30, 'high', 'My Secretary auto-reminder ahead of executive partner sync.');
+    insRem.run('rem-seed-3', 'Follow up on ORC Ghana Business Filing & Renewal', d3, '02:00 PM', 60, 'normal', 'Confirm Form 3 & beneficial ownership confirmation with legal counsel.');
+  }
+
+  const secMsgCount = db.prepare('SELECT COUNT(*) as cnt FROM secretary_messages').get().cnt;
+  if (secMsgCount === 0) {
+    const openInfo = suggestOpenCalendarDays(14, false);
+    const topOpen = openInfo.recommended.slice(0, 2);
+    const welcomeText = `Welcome back! I'm **My Secretary**, your AI Calendar Agent. I actively track your reminders, book appointments without conflicts, and identify your best open business days.\n\nCurrently your best upcoming open days are ${topOpen.map(d => `**${d.label}** (${d.date})`).join(' and ') || 'available on request'}. Ask me to set a reminder, schedule a meeting, or suggest open slots anytime!`;
+    db.prepare(`
+      INSERT INTO secretary_messages (id, user_id, sender, message, actions_json)
+      VALUES ('sec-welcome-1', 'usr-admin', 'secretary', ?, ?)
+    `).run(welcomeText, JSON.stringify(topOpen.map(d => ({
+      type: 'suggest_open_day',
+      date: d.date,
+      label: d.label,
+      availability: d.availability,
+      availabilityLabel: d.availabilityLabel,
+      startTime: d.recommendedSlot ? d.recommendedSlot.startTime : '10:30 AM',
+      endTime: d.recommendedSlot ? d.recommendedSlot.endTime : '11:15 AM',
+      freeSlotsCount: d.freeSlots.length
+    }))));
+  }
+} catch (e) {
+  console.error('Calendar reminders / My Secretary seed skipped:', e.message);
+}
+
 module.exports = {
   db,
   hashPassword,
@@ -3488,5 +4043,7 @@ module.exports = {
   generateAiBriefing,
   computeInternshipBidScore,
   runAiVcMatchmaking,
-  CONTRACT_VERIFICATION_DOCS
+  CONTRACT_VERIFICATION_DOCS,
+  suggestOpenCalendarDays,
+  runMySecretaryAgent
 };
