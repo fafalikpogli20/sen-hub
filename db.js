@@ -482,6 +482,7 @@ try { db.exec("ALTER TABLE users ADD COLUMN phone TEXT DEFAULT '';"); } catch (e
 try { db.exec("ALTER TABLE users ADD COLUMN facebook_handle TEXT DEFAULT '';"); } catch (e) { }
 try { db.exec("ALTER TABLE users ADD COLUMN website_links TEXT DEFAULT '[]';"); } catch (e) { }
 try { db.exec("ALTER TABLE users ADD COLUMN address TEXT DEFAULT '';"); } catch (e) { }
+try { db.exec("ALTER TABLE users ADD COLUMN theme_prefs_json TEXT DEFAULT '{}';"); } catch (e) { }
 
 // Seed default rich profile contact details for demo accounts if not yet filled
 try {

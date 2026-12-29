@@ -325,7 +325,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/') && ![
-    '/api/users', '/api/vendors', '/api/contracts', '/api/rfps', '/api/communities', '/api/communities/deleted', '/api/communities/undo-delete', '/api/communities/join-code', '/api/messages', '/api/mentor-projects', '/api/calendar-appointments', '/api/calendar-appointments/sync-partner', '/api/calendar-reminders', '/api/calendar-secretary/overview', '/api/calendar-secretary/open-days', '/api/calendar-secretary/chat', '/api/calendar-secretary/quick-book', '/api/calendar-secretary/clear', '/api/calendar-secretary/settings', '/api/calendar-secretary/associates', '/api/calendar-secretary/marketplace', '/api/calendar-secretary/action', '/api/company-registrations', '/api/notifications',
+    '/api/users', '/api/vendors', '/api/contracts', '/api/rfps', '/api/communities', '/api/communities/deleted', '/api/communities/undo-delete', '/api/communities/join-code', '/api/messages', '/api/mentor-projects', '/api/calendar-appointments', '/api/calendar-appointments/sync-partner', '/api/calendar-reminders', '/api/calendar-secretary/overview', '/api/calendar-secretary/open-days', '/api/calendar-secretary/chat', '/api/calendar-secretary/quick-book', '/api/calendar-secretary/clear', '/api/calendar-secretary/settings', '/api/calendar-secretary/associates', '/api/calendar-secretary/marketplace', '/api/calendar-secretary/action', '/api/theme-preferences', '/api/company-registrations', '/api/notifications',
     '/api/partner-requests',
     '/api/marketplace/stores', '/api/marketplace/products', '/api/marketplace/orders', '/api/meetings',
     '/api/internships',
@@ -476,6 +476,78 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 200, { message: 'Profile updated', user: serializeUserRecord(updated) });
     } catch (err) {
       console.error('Profile update error:', err);
+      return sendParseError(res, err);
+    }
+  }
+
+  // ==========================================================================
+  // PER-USER THEME STUDIO PREFERENCES API (WEB + MOBILE APK SYNC)
+  // ==========================================================================
+  const DEFAULT_THEME_PREFS = {
+    pack: 'default',
+    mode: 'light',
+    accent: 'teal',
+    customBrandColor: '',
+    surface: 'glass',
+    density: 'comfortable',
+    radius: 'modern',
+    fontPair: 'modern',
+    scheduleMode: 'off',
+    highContrast: false,
+    reducedMotion: false,
+    colorBlindSafe: false,
+    bgPreset: 'executive-teal',
+    bgIntensity: 'balanced'
+  };
+
+  function sanitizeThemePrefs(raw = {}) {
+    const allowedPacks = ['default', 'boardroom-gold', 'accra-heritage', 'swiss-paper', 'midnight-glass', 'coastal-mint', 'oled-black'];
+    const allowedModes = ['light', 'dark'];
+    const allowedAccents = ['teal', 'blue', 'violet', 'amber', 'emerald', 'rose', 'custom'];
+    const allowedSurfaces = ['glass', 'solid', 'neumorphic'];
+    const allowedDensities = ['comfortable', 'compact', 'touch'];
+    const allowedRadii = ['sharp', 'modern', 'pill'];
+    const allowedFonts = ['modern', 'editorial', 'legible'];
+    const allowedSchedules = ['off', 'os', 'schedule'];
+    const allowedBgPresets = ['executive-teal', 'minimal-slate', 'corporate-skyline', 'soft-mesh', 'clean-solid', 'custom'];
+    const allowedBgIntensity = ['subtle', 'balanced', 'vivid'];
+    const hexOk = typeof raw.customBrandColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.customBrandColor.trim());
+    return {
+      pack: allowedPacks.includes(raw.pack) ? raw.pack : DEFAULT_THEME_PREFS.pack,
+      mode: allowedModes.includes(raw.mode) ? raw.mode : DEFAULT_THEME_PREFS.mode,
+      accent: allowedAccents.includes(raw.accent) ? raw.accent : DEFAULT_THEME_PREFS.accent,
+      customBrandColor: hexOk ? raw.customBrandColor.trim().toLowerCase() : '',
+      surface: allowedSurfaces.includes(raw.surface) ? raw.surface : DEFAULT_THEME_PREFS.surface,
+      density: allowedDensities.includes(raw.density) ? raw.density : DEFAULT_THEME_PREFS.density,
+      radius: allowedRadii.includes(raw.radius) ? raw.radius : DEFAULT_THEME_PREFS.radius,
+      fontPair: allowedFonts.includes(raw.fontPair) ? raw.fontPair : DEFAULT_THEME_PREFS.fontPair,
+      scheduleMode: allowedSchedules.includes(raw.scheduleMode) ? raw.scheduleMode : DEFAULT_THEME_PREFS.scheduleMode,
+      highContrast: Boolean(raw.highContrast),
+      reducedMotion: Boolean(raw.reducedMotion),
+      colorBlindSafe: Boolean(raw.colorBlindSafe),
+      bgPreset: allowedBgPresets.includes(raw.bgPreset) ? raw.bgPreset : DEFAULT_THEME_PREFS.bgPreset,
+      bgIntensity: allowedBgIntensity.includes(raw.bgIntensity) ? raw.bgIntensity : DEFAULT_THEME_PREFS.bgIntensity
+    };
+  }
+
+  if (req.method === 'GET' && pathname === '/api/theme-preferences') {
+    const uid = authUser ? authUser.id : 'usr-admin';
+    const row = db.prepare('SELECT theme_prefs_json FROM users WHERE id = ?').get(uid);
+    let parsed = {};
+    if (row && row.theme_prefs_json) {
+      try { parsed = JSON.parse(row.theme_prefs_json); } catch (e) {}
+    }
+    return sendJSON(res, 200, { prefs: sanitizeThemePrefs(parsed) });
+  }
+
+  if (req.method === 'PUT' && pathname === '/api/theme-preferences') {
+    try {
+      const uid = authUser ? authUser.id : 'usr-admin';
+      const data = await parseBody(req);
+      const prefs = sanitizeThemePrefs(data.prefs || data || {});
+      db.prepare('UPDATE users SET theme_prefs_json = ? WHERE id = ?').run(JSON.stringify(prefs), uid);
+      return sendJSON(res, 200, { message: 'Theme Studio preferences saved to your account!', prefs });
+    } catch (err) {
       return sendParseError(res, err);
     }
   }
