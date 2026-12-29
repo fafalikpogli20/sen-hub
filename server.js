@@ -332,7 +332,7 @@ const server = http.createServer(async (req, res) => {
     '/api/vc-match/investors', '/api/vc-match/analyze', '/api/vc-match/intros'
   ].includes(pathname) && !/^\/api\/(users|vendors|contracts|communities|mentor-projects|calendar-appointments|calendar-reminders|company-registrations|notifications|meetings|partner-requests|internships)\/[^/]+(\/read)?$/.test(pathname) &&
       !/^\/api\/vc-match\/intros\/[^/]+$/.test(pathname) &&
-      !/^\/api\/internships\/[^/]+\/(apply|boost-bid|shortlist|award)$/.test(pathname) &&
+      !/^\/api\/internships\/[^/]+\/(apply|boost-bid|shortlist|award|bookmark)$/.test(pathname) &&
       !/^\/api\/internships\/applications\/[^/]+\/cv$/.test(pathname) &&
       !/^\/api\/partner-requests\/[^/]+\/(respond|accept|deny)$/.test(pathname) &&
       !/^\/api\/marketplace\/products\/[^/]+\/(reviews|track)$/.test(pathname) &&
@@ -4114,9 +4114,22 @@ const server = http.createServer(async (req, res) => {
       deadline: row.deadline,
       status: row.status || 'open',
       awardedApplicationId: row.awarded_application_id || null,
+      listingType: row.listing_type || 'internship',
+      experienceLevel: row.experience_level || 'Entry / Student',
+      salaryPeriod: row.salary_period || '/mo',
+      benefits: row.benefits || '',
+      applicationMode: row.application_mode || 'competitive_bid',
+      requirements: row.requirements || '',
       createdAt: row.created_at,
       applications: rankedApps
     };
+  }
+
+  function attachBookmarkFlags(items) {
+    if (!authUser) return items.map(it => ({ ...it, isSaved: false }));
+    const savedRows = db.prepare('SELECT internship_id FROM job_bookmarks WHERE user_id = ?').all(authUser.id);
+    const savedSet = new Set(savedRows.map(r => r.internship_id));
+    return items.map(it => ({ ...it, isSaved: savedSet.has(it.id) }));
   }
 
   function broadcastWsEvent(payloadObj) {
@@ -4138,10 +4151,25 @@ const server = http.createServer(async (req, res) => {
     return String(user.role || '').trim().toLowerCase() === 'student';
   }
 
-  // GET /api/internships — List all internships with ranked competitive student bids
+  // GET /api/internships — List all internships & job postings with ranked competitive bids
   if (req.method === 'GET' && pathname === '/api/internships') {
     const rows = db.prepare('SELECT * FROM internships ORDER BY CASE WHEN status = \'open\' THEN 0 ELSE 1 END ASC, created_at DESC').all();
-    return sendJSON(res, 200, rows.map(serializeInternshipRow));
+    return sendJSON(res, 200, attachBookmarkFlags(rows.map(serializeInternshipRow)));
+  }
+
+  // POST /api/internships/:id/bookmark — Save / unsave a job or internship per user
+  if (req.method === 'POST' && /^\/api\/internships\/[^/]+\/bookmark$/.test(pathname)) {
+    if (!authUser) return sendJSON(res, 401, { error: 'Authentication required' });
+    const intId = decodeURIComponent(pathname.split('/')[3]);
+    const exists = db.prepare('SELECT id FROM internships WHERE id = ?').get(intId);
+    if (!exists) return sendJSON(res, 404, { error: 'Opportunity not found' });
+    const cur = db.prepare('SELECT 1 FROM job_bookmarks WHERE user_id = ? AND internship_id = ?').get(authUser.id, intId);
+    if (cur) {
+      db.prepare('DELETE FROM job_bookmarks WHERE user_id = ? AND internship_id = ?').run(authUser.id, intId);
+      return sendJSON(res, 200, { saved: false, id: intId });
+    }
+    db.prepare('INSERT OR IGNORE INTO job_bookmarks (user_id, internship_id) VALUES (?, ?)').run(authUser.id, intId);
+    return sendJSON(res, 200, { saved: true, id: intId });
   }
 
   // GET /api/internships/applications/:appId/cv — Download / Preview student CV
@@ -4198,17 +4226,26 @@ const server = http.createServer(async (req, res) => {
       }
 
       const id = `int-${crypto.randomUUID().slice(0, 8)}`;
+      const listingType = ['internship', 'full_time', 'part_time', 'contract', 'graduate_trainee'].includes(data.listingType) ? data.listingType : 'internship';
+      const experienceLevel = String(data.experienceLevel || (listingType === 'internship' ? 'Entry / Student' : 'Mid-Level (3-5 yrs)')).trim().slice(0, 60);
+      const salaryPeriod = ['/mo', '/yr', '/hr', 'fixed'].includes(data.salaryPeriod) ? data.salaryPeriod : '/mo';
+      const benefits = String(data.benefits || '').trim().slice(0, 400);
+      const applicationMode = ['competitive_bid', 'direct_apply'].includes(data.applicationMode) ? data.applicationMode : 'competitive_bid';
+      const requirements = String(data.requirements || '').trim().slice(0, 1200);
+
       db.prepare(`
         INSERT INTO internships (
           id, company_owner_id, company_name, owner_name, title, department, location,
-          work_mode, duration, stipend_ceiling, currency, skills_json, description, slots, deadline, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')
+          work_mode, duration, stipend_ceiling, currency, skills_json, description, slots, deadline, status,
+          listing_type, experience_level, salary_period, benefits, application_mode, requirements
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)
       `).run(
         id, authUser.id, companyName, authUser.name, title, department, location,
-        workMode, duration, stipendCeiling, currency, JSON.stringify(skills), description, slots, deadline
+        workMode, duration, stipendCeiling, currency, JSON.stringify(skills), description, slots, deadline,
+        listingType, experienceLevel, salaryPeriod, benefits, applicationMode, requirements
       );
 
-      const created = serializeInternshipRow(db.prepare('SELECT * FROM internships WHERE id = ?').get(id));
+      const created = attachBookmarkFlags([serializeInternshipRow(db.prepare('SELECT * FROM internships WHERE id = ?').get(id))])[0];
       broadcastWsEvent({ type: 'internship_created', internship: created });
       return sendJSON(res, 201, created);
     } catch (err) {
@@ -4235,14 +4272,15 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && /^\/api\/internships\/[^/]+\/apply$/.test(pathname)) {
     try {
       if (!authUser) return sendJSON(res, 401, { error: 'Authentication required' });
-      if (!isStudentRole(authUser)) {
-        return sendJSON(res, 403, { error: "Only accounts listed under the 'Student' role can submit competitive internship bids. Sign in with a Student account to compete." });
-      }
       const intId = decodeURIComponent(pathname.split('/')[3]);
       const internship = db.prepare('SELECT * FROM internships WHERE id = ?').get(intId);
-      if (!internship) return sendJSON(res, 404, { error: 'Internship opportunity not found' });
+      if (!internship) return sendJSON(res, 404, { error: 'Opportunity not found' });
+      const isJobPosting = Boolean(internship.listing_type && internship.listing_type !== 'internship');
+      if (!isJobPosting && !isStudentRole(authUser)) {
+        return sendJSON(res, 403, { error: "Only accounts listed under the 'Student' role can bid on Student Internships. Anyone signed in can apply for Job Postings!" });
+      }
       if (internship.status !== 'open') {
-        return sendJSON(res, 400, { error: 'This internship bidding arena is already closed or awarded.' });
+        return sendJSON(res, 400, { error: 'This opportunity is already closed or awarded.' });
       }
 
       const data = await parseBody(req);
@@ -4361,13 +4399,14 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && /^\/api\/internships\/[^/]+\/boost-bid$/.test(pathname)) {
     try {
       if (!authUser) return sendJSON(res, 401, { error: 'Authentication required' });
-      if (!isStudentRole(authUser)) {
-        return sendJSON(res, 403, { error: 'Only Student accounts can place competitive counter-bids.' });
-      }
       const intId = decodeURIComponent(pathname.split('/')[3]);
       const internship = db.prepare('SELECT * FROM internships WHERE id = ?').get(intId);
-      if (!internship) return sendJSON(res, 404, { error: 'Internship not found' });
-      if (internship.status !== 'open') return sendJSON(res, 400, { error: 'Internship arena is closed.' });
+      if (!internship) return sendJSON(res, 404, { error: 'Opportunity not found' });
+      const isJobPosting = Boolean(internship.listing_type && internship.listing_type !== 'internship');
+      if (!isJobPosting && !isStudentRole(authUser)) {
+        return sendJSON(res, 403, { error: 'Only Student accounts can place competitive internship counter-bids.' });
+      }
+      if (internship.status !== 'open') return sendJSON(res, 400, { error: 'Opportunity arena is closed.' });
 
       const existingApp = db.prepare('SELECT * FROM internship_applications WHERE internship_id = ? AND student_id = ?').get(intId, authUser.id);
       if (!existingApp) {

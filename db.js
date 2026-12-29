@@ -2206,7 +2206,163 @@ db.exec(`
     updated_at TEXT DEFAULT (datetime('now')),
     FOREIGN KEY (internship_id) REFERENCES internships(id) ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS job_bookmarks (
+    user_id TEXT NOT NULL,
+    internship_id TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, internship_id),
+    FOREIGN KEY (internship_id) REFERENCES internships(id) ON DELETE CASCADE
+  );
 `);
+
+// Expand internships table to also power full-time, part-time, contract & graduate trainee Job Postings
+try { db.exec("ALTER TABLE internships ADD COLUMN listing_type TEXT DEFAULT 'internship';"); } catch (e) {}
+try { db.exec("ALTER TABLE internships ADD COLUMN experience_level TEXT DEFAULT 'Entry / Student';"); } catch (e) {}
+try { db.exec("ALTER TABLE internships ADD COLUMN salary_period TEXT DEFAULT '/mo';"); } catch (e) {}
+try { db.exec("ALTER TABLE internships ADD COLUMN benefits TEXT DEFAULT '';"); } catch (e) {}
+try { db.exec("ALTER TABLE internships ADD COLUMN application_mode TEXT DEFAULT 'competitive_bid';"); } catch (e) {}
+try { db.exec("ALTER TABLE internships ADD COLUMN requirements TEXT DEFAULT '';"); } catch (e) {}
+
+// Seed realistic Job Postings alongside existing Internships if not yet present
+try {
+  const jobSeeds = [
+    {
+      id: 'job-seed-1',
+      company_owner_id: 'usr-admin',
+      company_name: 'SEN Digital Labs',
+      owner_name: 'Fafali Kpogli',
+      title: 'Senior Full-Stack Engineer (Fintech & Escrow)',
+      department: 'Software Engineering',
+      location: 'Accra, Ghana / Remote',
+      work_mode: 'Remote',
+      duration: 'Permanent',
+      stipend_ceiling: 3200,
+      currency: 'USD',
+      skills: ['Node.js', 'SQLite/PostgreSQL', 'REST APIs', 'WebSockets', 'Security'],
+      description: 'Architect and scale SEN Hub commercial escrow rails, real-time bidding rooms, and multi-tenant mobile APIs serving pan-African enterprises.',
+      slots: 2,
+      daysAhead: 21,
+      listing_type: 'full_time',
+      experience_level: 'Senior (5+ yrs)',
+      salary_period: '/mo',
+      benefits: 'Health cover, Equity options, Remote home-office stipend, Annual summit travel',
+      application_mode: 'competitive_bid',
+      requirements: '5+ years building production Node.js/TypeScript APIs, experience with real-time WebSockets and payment/escrow workflows.'
+    },
+    {
+      id: 'job-seed-2',
+      company_owner_id: 'usr-admin',
+      company_name: 'Northline Market',
+      owner_name: 'Fafali Kpogli',
+      title: 'Commercial Partnerships Manager (West Africa)',
+      department: 'Marketing & Growth',
+      location: 'Accra / Lagos',
+      work_mode: 'Hybrid',
+      duration: 'Permanent',
+      stipend_ceiling: 2400,
+      currency: 'USD',
+      skills: ['B2B Sales', 'Enterprise Deals', 'Negotiation', 'Partnerships', 'CRM'],
+      description: 'Lead onboarding of wholesale suppliers, retail buyers, and institutional buyers across Ghana, Nigeria, and Ivory Coast.',
+      slots: 1,
+      daysAhead: 18,
+      listing_type: 'full_time',
+      experience_level: 'Mid-Level (3-5 yrs)',
+      salary_period: '/mo',
+      benefits: 'Commission bonus pool, Regional travel allowance, Comprehensive medical plan',
+      application_mode: 'direct_apply',
+      requirements: 'Proven track record closing B2B distribution or marketplace partnerships in West Africa.'
+    },
+    {
+      id: 'job-seed-3',
+      company_owner_id: 'usr-admin',
+      company_name: 'Signal Works',
+      owner_name: 'Fafali Kpogli',
+      title: 'Solar Microgrid Field Engineer',
+      department: 'Operations & Supply Chain',
+      location: 'Tema & Accra, Ghana',
+      work_mode: 'On-site',
+      duration: '12 Months',
+      stipend_ceiling: 1950,
+      currency: 'USD',
+      skills: ['Solar PV', 'LiFePO4 Storage', 'Electrical QA', 'Site Commissioning', 'Safety'],
+      description: 'Oversee installation, commissioning, and SLA maintenance for commercial 120kW solar + storage microgrids across partner warehouses.',
+      slots: 2,
+      daysAhead: 15,
+      listing_type: 'contract',
+      experience_level: 'Mid-Level (3-5 yrs)',
+      salary_period: '/mo',
+      benefits: 'Transport & field per diem, Renewal option, Performance completion bonus',
+      application_mode: 'competitive_bid',
+      requirements: 'Degree/HND in Electrical Engineering and 3+ years commissioning commercial PV systems.'
+    },
+    {
+      id: 'job-seed-4',
+      company_owner_id: 'usr-admin',
+      company_name: 'Bright Ledger Advisory',
+      owner_name: 'Fafali Kpogli',
+      title: 'Supply Chain & Financial Compliance Analyst',
+      department: 'Finance & Analytics',
+      location: 'Accra, Ghana',
+      work_mode: 'Hybrid',
+      duration: '12 Months',
+      stipend_ceiling: 950,
+      currency: 'USD',
+      skills: ['Excel Modeling', 'Financial Analysis', 'GRA/ORC Compliance', 'Reporting', 'SQL'],
+      description: 'Rotate across trade finance, contract compliance audits, and cold-chain margin analytics alongside senior advisory directors.',
+      slots: 3,
+      daysAhead: 25,
+      listing_type: 'graduate_trainee',
+      experience_level: 'Junior (1-2 yrs)',
+      salary_period: '/mo',
+      benefits: 'Paid mentorship track, Fast-track full-time conversion, Exam sponsorship',
+      application_mode: 'competitive_bid',
+      requirements: 'Recent graduate in Finance, Accounting, Economics, or Industrial Engineering.'
+    },
+    {
+      id: 'job-seed-5',
+      company_owner_id: 'usr-partner',
+      company_name: 'Studio Frame',
+      owner_name: 'Elena Vance',
+      title: 'Brand & Motion Designer (Summits & Commerce)',
+      department: 'Product Design',
+      location: 'Remote (GMT/WAT)',
+      work_mode: 'Remote',
+      duration: 'Ongoing Part-Time',
+      stipend_ceiling: 850,
+      currency: 'USD',
+      skills: ['Figma', 'Motion Graphics', 'Brand Identity', 'Social Campaigns', 'After Effects'],
+      description: 'Craft high-converting launch assets, pitch decks, and motion reels for SEN Annual Commercial Summit and wholesale seller storefronts.',
+      slots: 1,
+      daysAhead: 12,
+      listing_type: 'part_time',
+      experience_level: 'Mid-Level (3-5 yrs)',
+      salary_period: '/mo',
+      benefits: 'Flexible hours (20 hrs/wk), Creative software allowance, Portfolio credit',
+      application_mode: 'direct_apply',
+      requirements: 'Strong motion & brand design portfolio with fast turnaround habits.'
+    }
+  ];
+
+  const insJob = db.prepare(`
+    INSERT OR IGNORE INTO internships (
+      id, company_owner_id, company_name, owner_name, title, department, location,
+      work_mode, duration, stipend_ceiling, currency, skills_json, description, slots, deadline, status,
+      listing_type, experience_level, salary_period, benefits, application_mode, requirements
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const j of jobSeeds) {
+    const dl = new Date(Date.now() + j.daysAhead * 86400000).toISOString().slice(0, 10);
+    insJob.run(
+      j.id, j.company_owner_id, j.company_name, j.owner_name, j.title, j.department, j.location,
+      j.work_mode, j.duration, j.stipend_ceiling, j.currency, JSON.stringify(j.skills), j.description,
+      j.slots, dl, j.listing_type, j.experience_level, j.salary_period, j.benefits, j.application_mode, j.requirements
+    );
+  }
+} catch (e) {
+  console.error('Job postings seed skipped:', e.message);
+}
 
 function computeInternshipBidScore(requiredSkills, stipendCeiling, { matchedSkills = [], proposedStipend = 0, availabilityHours = 30, hasCv = false, portfolioUrl = '' } = {}) {
   const req = Array.isArray(requiredSkills) ? requiredSkills : [];

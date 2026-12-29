@@ -11010,6 +11010,66 @@
       padding: 6px 0;
     }
 
+  
+    /* === TALENT & CAREERS (JOBS + INTERNSHIPS) EXPANSION === */
+    .tc-type-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.66rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    .tc-type-badge.type-full_time { background: rgba(37, 99, 235, 0.14); color: #1d4ed8; }
+    .tc-type-badge.type-part_time { background: rgba(124, 58, 237, 0.14); color: #6d28d9; }
+    .tc-type-badge.type-contract { background: rgba(217, 119, 6, 0.15); color: #b45309; }
+    .tc-type-badge.type-graduate_trainee { background: rgba(5, 150, 105, 0.14); color: #047857; }
+    .tc-type-badge.type-internship { background: rgba(15, 118, 110, 0.14); color: #0f766e; }
+    body.dark-theme .tc-type-badge.type-full_time { color: #93c5fd; }
+    body.dark-theme .tc-type-badge.type-part_time { color: #c4b5fd; }
+    body.dark-theme .tc-type-badge.type-contract { color: #fcd34d; }
+    body.dark-theme .tc-type-badge.type-graduate_trainee { color: #6ee7b7; }
+    body.dark-theme .tc-type-badge.type-internship { color: #5eead4; }
+    .tc-exp-pill {
+      font-size: 0.67rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+    }
+    .tc-bookmark-btn {
+      padding: 5px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-surface);
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tc-bookmark-btn:hover { border-color: #f59e0b; color: #b45309; }
+    .tc-bookmark-btn.is-saved {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #b45309;
+    }
+    body.dark-theme .tc-bookmark-btn.is-saved { color: #fbbf24; }
+    .tc-benefits-strip {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      background: var(--bg-subtle);
+      border: 1px dashed var(--border-color);
+      border-radius: 8px;
+      padding: 6px 9px;
+      margin-top: 6px;
+    }
+
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11151,7 +11211,7 @@
             <span class="nav-icon">
               <svg viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
             </span>
-            <span>Internship Portal</span>
+            <span>Talent &amp; Careers</span>
             <span class="badge-count" id="badge-internship-count" style="background: #0f766e; color: #fff;">4</span>
             <span class="shortcut-key">I</span>
           </button>
@@ -11523,7 +11583,7 @@
               <span class="d-tab-icon">
                 <svg viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
               </span>
-              <span>Internship Portal</span>
+              <span>Talent &amp; Careers</span>
               <span class="d-tab-badge" id="top-badge-internships" style="background: #0f766e; color: #fff;">4</span>
             </button>
 
@@ -11590,7 +11650,7 @@
                 </button>
                 <button class="btn-secondary tab-link" data-tab="internships" type="button" style="display: inline-flex; align-items: center; gap: 6px; padding: 9px 15px; font-size: 0.84rem; font-weight: 700; border-radius: var(--radius-md);">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
-                  <span>🎓 Internship Portal</span>
+                  <span>💼 Talent &amp; Careers</span>
                 </button>
                 <button class="btn-primary tab-link" data-tab="marketplace" data-mkt-jump="retail" type="button" style="display: inline-flex; align-items: center; gap: 6px; padding: 9px 15px; font-size: 0.84rem; font-weight: 700; background: #25d366; border-color: #25d366; color: #fff; border-radius: var(--radius-md);">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
@@ -11680,7 +11740,7 @@
                     <svg viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
                   </div>
                   <div class="launchpad-content">
-                    <span class="launchpad-title">Internship Portal <span id="launchpad-badge-internships" style="font-size: 0.68rem; background: rgba(15, 118, 110, 0.16); color: #0f766e; padding: 2px 7px; border-radius: 999px;">4 Open Arenas</span></span>
+                    <span class="launchpad-title">Talent &amp; Careers <span id="launchpad-badge-internships" style="font-size: 0.68rem; background: rgba(15, 118, 110, 0.16); color: #0f766e; padding: 2px 7px; border-radius: 999px;">4 Open Arenas</span></span>
                     <span class="launchpad-desc">Competitive student bidding, CV upload &amp; awards</span>
                   </div>
                   <span class="launchpad-arrow">&rarr;</span>
@@ -11847,7 +11907,7 @@
 
               <div class="kpi-card tab-link" data-tab="internships" style="--card-accent: #0f766e; --card-accent-soft: rgba(15, 118, 110, 0.12); cursor: pointer;">
                 <div class="kpi-top">
-                  <span class="kpi-title">Internship Portal</span>
+                  <span class="kpi-title">Talent &amp; Careers</span>
                   <span class="kpi-icon-badge" style="background: rgba(15, 118, 110, 0.14); color: #0f766e;">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
                   </span>
@@ -13205,7 +13265,7 @@
                 </div>
                 <div class="mobile-tab-meta">
                   <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px;">
-                    <strong class="mobile-tab-title">Internship Portal</strong>
+                    <strong class="mobile-tab-title">Talent &amp; Careers</strong>
                     <span class="badge" id="hub-badge-internships" style="background: rgba(15, 118, 110, 0.15); color: #0f766e; font-size: 0.65rem; font-weight: 800;">4</span>
                   </div>
                   <span class="mobile-tab-desc">Competitive student bids &amp; CVs</span>
@@ -14629,16 +14689,16 @@
                 <div style="max-width: 650px;">
                   <div class="int-live-pill">
                     <span class="int-live-dot"></span>
-                    <span>Live Competitive Internship Arena</span>
+                    <span>Jobs • Internships • Competitive Hiring</span>
                   </div>
-                  <h1 style="font-size: 1.7rem; font-weight: 900; margin: 0 0 6px; letter-spacing: -0.02em; color: #ffffff;">SEN Internship Portal</h1>
+                  <h1 style="font-size: 1.7rem; font-weight: 900; margin: 0 0 6px; letter-spacing: -0.02em; color: #ffffff;">SEN Talent &amp; Careers</h1>
                   <p style="font-size: 0.88rem; color: rgba(255,255,255,0.82); margin: 0; line-height: 1.5;">
-                    Company owners publish high-impact internships with monthly stipend ceilings. Verified <strong>Students</strong> upload their CVs, match required skills, and bid competitively in real time to claim the #1 rank.
+                    One unified career hub for <strong>Full-Time, Part-Time &amp; Contract Job Postings</strong> alongside <strong>Competitive Student Internships</strong>. Bookmark roles, upload your CV, match skills, and compete or apply directly in real time.
                   </p>
                 </div>
                 <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
                   <button type="button" class="btn-primary" id="btn-int-open-post" style="background: linear-gradient(135deg, #14b8a6, #0d9488); border: none; color: #ffffff; font-weight: 800; padding: 11px 18px; box-shadow: 0 8px 20px rgba(20, 184, 166, 0.35);">
-                    <span>+ Post Internship Opportunity</span>
+                    <span>+ Post Job / Internship</span>
                   </button>
                   <button type="button" class="btn-secondary" id="btn-int-role-switch" style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25); color: #ffffff; font-weight: 700; padding: 10px 14px;">
                     <span>🎓 Switch Role / Login</span>
@@ -14659,12 +14719,12 @@
             <!-- Live KPI Cards -->
             <div class="int-kpi-grid">
               <div class="int-kpi-card">
-                <span class="int-kpi-label">Open Internships</span>
+                <span class="int-kpi-label">Open Jobs &amp; Roles</span>
                 <strong class="int-kpi-val" id="int-kpi-open">0</strong>
                 <span class="int-kpi-sub">Active competitive arenas</span>
               </div>
               <div class="int-kpi-card">
-                <span class="int-kpi-label">Student Bids Placed</span>
+                <span class="int-kpi-label">Applications / Bids</span>
                 <strong class="int-kpi-val" id="int-kpi-bids">0</strong>
                 <span class="int-kpi-sub">Ranked by composite score</span>
               </div>
@@ -14694,9 +14754,12 @@
             <!-- Sub-tabs & Filter Controls -->
             <div class="int-toolbar">
               <div class="int-subtabs" role="tablist">
-                <button type="button" class="int-subtab active" data-int-tab="all">🔥 Live Arena</button>
-                <button type="button" class="int-subtab" data-int-tab="my-bids">🎓 My Bids</button>
-                <button type="button" class="int-subtab" data-int-tab="company">🏢 My Posted Roles</button>
+                <button type="button" class="int-subtab active" data-int-tab="all">🔥 All Open</button>
+                <button type="button" class="int-subtab" data-int-tab="jobs">💼 Job Postings</button>
+                <button type="button" class="int-subtab" data-int-tab="internships-only">🎓 Internships</button>
+                <button type="button" class="int-subtab" data-int-tab="saved">🔖 Saved</button>
+                <button type="button" class="int-subtab" data-int-tab="my-bids">📤 My Applications</button>
+                <button type="button" class="int-subtab" data-int-tab="company">🏢 My Posted</button>
                 <button type="button" class="int-subtab" data-int-tab="awarded">🏆 Awarded</button>
               </div>
 
@@ -14707,6 +14770,14 @@
                   <option value="Hybrid">🏢 Hybrid</option>
                   <option value="Remote">💻 Remote</option>
                   <option value="On-site">📍 On-site</option>
+                </select>
+                <select id="int-exp-filter" class="form-control" style="height: 36px; width: auto; font-size: 0.78rem; padding: 0 10px;">
+                  <option value="all">🎯 All Levels</option>
+                  <option value="Entry / Student">Entry / Student</option>
+                  <option value="Junior (1-2 yrs)">Junior (1-2 yrs)</option>
+                  <option value="Mid-Level (3-5 yrs)">Mid-Level (3-5 yrs)</option>
+                  <option value="Senior (5+ yrs)">Senior (5+ yrs)</option>
+                  <option value="Lead / Executive">Lead / Executive</option>
                 </select>
                 <select id="int-sort-select" class="form-control" style="height: 36px; width: auto; font-size: 0.78rem; padding: 0 10px;">
                   <option value="competitive">Most Competitive</option>
@@ -17011,7 +17082,7 @@
       "calendar": "Business Calendar & Appointments",
       "registration": "Company Registration & ORC Ghana Profiles",
       "marketplace": "SEN Market Place & Wares Storefronts",
-      "internships": "Internship Portal & Competitive Arena",
+      "internships": "Talent & Careers • Jobs & Internships",
       "vc-match": "AI VC Matchmaking & Fundraising Suite"
     };
 
@@ -19799,7 +19870,7 @@
         { id: "marketplace", name: "Market Place (Stores & Wares on Sale)", key: "6", icon: "🛍️" },
         { id: "registration", name: "Company Registration (ORC Ghana)", key: "7", icon: "🏛️" },
         { id: "mentor-match", name: "Mentor Match & Project Accelerator", key: "8", icon: "🎯" },
-        { id: "internships", name: "Internship Portal (Competitive Student Bidding)", key: "I", icon: "🎓" },
+        { id: "internships", name: "Talent & Careers (Jobs & Internships)", key: "I", icon: "💼" },
         { id: "vc-match", name: "AI VC Matchmaking & Fundraising Suite", key: "V", icon: "✨" },
         { id: "calendar", name: "Business Calendar & Appointments", key: "9", icon: "📅" },
         { id: "analytics", name: "Ecosystem Analytics & Reports", key: "0", icon: "📈" },
@@ -33294,7 +33365,13 @@
 
         // Filter
         let filtered = list.slice();
-        if (state.internshipTab === "my-bids") {
+        if (state.internshipTab === "jobs") {
+          filtered = filtered.filter(i => (i.listingType || "internship") !== "internship");
+        } else if (state.internshipTab === "internships-only") {
+          filtered = filtered.filter(i => (i.listingType || "internship") === "internship");
+        } else if (state.internshipTab === "saved") {
+          filtered = filtered.filter(i => Boolean(i.isSaved));
+        } else if (state.internshipTab === "my-bids") {
           const uid = state.user?.id;
           filtered = filtered.filter(i => (i.applications || []).some(a => a.studentId === uid));
         } else if (state.internshipTab === "company") {
@@ -33309,6 +33386,9 @@
         }
         if (state.internshipMode !== "all") {
           filtered = filtered.filter(i => i.workMode === state.internshipMode);
+        }
+        if (state.internshipExp && state.internshipExp !== "all") {
+          filtered = filtered.filter(i => (i.experienceLevel || "Entry / Student") === state.internshipExp);
         }
         if (state.internshipSearch.trim()) {
           const q = state.internshipSearch.trim().toLowerCase();
@@ -33391,11 +33471,22 @@
             actionButtons.push(
               '<button type="button" class="btn-secondary" data-delete-internship="' + escapeHtml(item.id) + '" style="padding:9px 11px;color:var(--rose);border-color:rgba(244,63,94,0.3);" title="Delete listing">🗑️</button>'
             );
+          } else if (state.user && (item.listingType || "internship") !== "internship" && item.status === "open") {
+            actionButtons.push(
+              '<button type="button" class="btn-primary" data-open-arena="' + escapeHtml(item.id) + '" style="flex:1;justify-content:center;font-size:0.8rem;padding:9px 12px;background:linear-gradient(135deg,#1d4ed8,#0f766e);border:none;">' +
+                (myBid ? '⚡ Update Application (Rank #' + myBid.rank + ')' : (item.applicationMode === 'direct_apply' ? '📄 Apply Now' : '⚔️ Apply &amp; Bid')) +
+              '</button>'
+            );
           } else {
             actionButtons.push(
-              '<button type="button" class="btn-primary" data-open-arena="' + escapeHtml(item.id) + '" style="flex:1;justify-content:center;font-size:0.8rem;padding:9px 12px;">⚔️ Open Live Bidding Arena (' + apps.length + ')</button>'
+              '<button type="button" class="btn-primary" data-open-arena="' + escapeHtml(item.id) + '" style="flex:1;justify-content:center;font-size:0.8rem;padding:9px 12px;">⚔️ View Role &amp; Bids (' + apps.length + ')</button>'
             );
           }
+          actionButtons.push(
+            '<button type="button" class="tc-bookmark-btn ' + (item.isSaved ? 'is-saved' : '') + '" data-toggle-bookmark="' + escapeHtml(item.id) + '" title="' + (item.isSaved ? 'Remove bookmark' : 'Save role') + '">' +
+              (item.isSaved ? '🔖 Saved' : '🔖') +
+            '</button>'
+          );
 
           return '<article class="int-card" data-int-card-id="' + escapeHtml(item.id) + '">' +
             '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">' +
@@ -33406,7 +33497,12 @@
                   '<div style="font-size:0.72rem;color:var(--text-muted);">' + escapeHtml(item.location) + ' &bull; ' + escapeHtml(item.workMode) + ' &bull; ' + escapeHtml(item.duration) + '</div>' +
                 '</div>' +
               '</div>' +
-              statusPill +
+              ((function(){
+            const lt = item.listingType || 'internship';
+            const labels = { full_time: '💼 Full-Time', part_time: '⏱️ Part-Time', contract: '📝 Contract', graduate_trainee: '🌱 Graduate', internship: '🎓 Internship' };
+            return '<span class="tc-type-badge type-' + escapeHtml(lt) + '">' + (labels[lt] || '💼 Role') + '</span>' +
+              '<span class="tc-exp-pill">' + escapeHtml(item.experienceLevel || 'Entry / Student') + '</span>';
+          })()) + statusPill +
             '</div>' +
 
             '<div>' +
@@ -34057,6 +34153,12 @@
         const payload = {
           title: document.getElementById("int-post-title").value.trim(),
           companyName: document.getElementById("int-post-company").value.trim(),
+          listingType: document.getElementById("int-post-listing-type")?.value || "internship",
+          experienceLevel: document.getElementById("int-post-exp-level")?.value || "Entry / Student",
+          applicationMode: document.getElementById("int-post-app-mode")?.value || "competitive_bid",
+          salaryPeriod: document.getElementById("int-post-salary-period")?.value || "/mo",
+          benefits: document.getElementById("int-post-benefits")?.value.trim() || "",
+          requirements: document.getElementById("int-post-requirements")?.value.trim() || "",
           department: document.getElementById("int-post-dept").value,
           location: document.getElementById("int-post-location").value.trim(),
           workMode: document.getElementById("int-post-mode").value,
@@ -38353,6 +38455,42 @@
       window.applyThemeStudioPrefs = applyThemeStudioPrefs;
     })();
 
+  
+    // === TALENT & CAREERS BOOKMARK & EXPERIENCE FILTER CONTROLLER ===
+    (function () {
+      document.getElementById("int-exp-filter")?.addEventListener("change", (e) => {
+        state.internshipExp = e.target.value;
+        if (typeof renderInternshipsView === "function") renderInternshipsView(true);
+      });
+
+      document.addEventListener("click", async (e) => {
+        const bmBtn = e.target.closest("[data-toggle-bookmark]");
+        if (!bmBtn) return;
+        e.stopPropagation();
+        if (!state.authToken) {
+          showToast("Sign in to bookmark jobs and internships.", "warning");
+          if (typeof openModal === "function") openModal("modal-auth");
+          return;
+        }
+        const id = bmBtn.dataset.toggleBookmark;
+        try {
+          const res = await fetch("/api/internships/" + encodeURIComponent(id) + "/bookmark", {
+            method: "POST",
+            headers: { "Authorization": "Bearer " + state.authToken }
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Could not update bookmark");
+          const item = (state.internships || []).find(x => x.id === id);
+          if (item) item.isSaved = Boolean(data.saved);
+          bmBtn.classList.toggle("is-saved", Boolean(data.saved));
+          bmBtn.textContent = data.saved ? "🔖 Saved" : "🔖";
+          showToast(data.saved ? "🔖 Saved to your Talent & Careers bookmarks!" : "Bookmark removed.", "info");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    })();
+
   </script>
   <!-- THEATRICS CANVAS & CELEBRATION MODAL OVERLAY -->
   <canvas id="sen-theatrics-canvas" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 999999;"></canvas>
@@ -38446,16 +38584,45 @@
     <div class="modal-card" style="max-width: 640px;">
       <div class="modal-header">
         <div>
-          <h3 style="font-size: 1.12rem; font-weight: 800; margin: 0;">🏢 Publish Internship Opportunity</h3>
-          <span style="font-size: 0.74rem; color: var(--text-muted);">Students will compete via skill matching, stipend bidding &amp; verified CV submissions</span>
+          <h3 style="font-size: 1.12rem; font-weight: 800; margin: 0;">💼 Publish Job or Internship Opportunity</h3>
+          <span style="font-size: 0.74rem; color: var(--text-muted);">Publish Full-Time, Part-Time, Contract, Graduate Trainee, or Student Internship roles</span>
         </div>
         <button class="drawer-close-btn" data-close-modal="modal-post-internship" type="button">&times;</button>
       </div>
       <form id="form-post-internship">
         <div class="modal-body" style="max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+            <div class="form-group" style="margin: 0;">
+              <label>Opportunity Type *</label>
+              <select class="form-control" id="int-post-listing-type">
+                <option value="full_time">💼 Full-Time Job</option>
+                <option value="part_time">⏱️ Part-Time Job</option>
+                <option value="contract">📝 Contract Role</option>
+                <option value="graduate_trainee">🌱 Graduate Trainee</option>
+                <option value="internship" selected>🎓 Student Internship</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label>Experience Level</label>
+              <select class="form-control" id="int-post-exp-level">
+                <option value="Entry / Student">Entry / Student</option>
+                <option value="Junior (1-2 yrs)">Junior (1-2 yrs)</option>
+                <option value="Mid-Level (3-5 yrs)">Mid-Level (3-5 yrs)</option>
+                <option value="Senior (5+ yrs)">Senior (5+ yrs)</option>
+                <option value="Lead / Executive">Lead / Executive</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label>Application Mode</label>
+              <select class="form-control" id="int-post-app-mode">
+                <option value="competitive_bid">⚔️ Competitive Bid</option>
+                <option value="direct_apply">📄 Direct Apply</option>
+              </select>
+            </div>
+          </div>
           <div class="form-group" style="margin: 0;">
-            <label>Internship Role Title *</label>
-            <input class="form-control" id="int-post-title" type="text" required placeholder="e.g. Junior Full-Stack Engineer Intern" />
+            <label>Role Title *</label>
+            <input class="form-control" id="int-post-title" type="text" required placeholder="e.g. Senior Full-Stack Engineer or Junior Intern" />
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
             <div class="form-group" style="margin: 0;">
@@ -38498,7 +38665,7 @@
           </div>
           <div style="display: grid; grid-template-columns: 1.2fr 0.8fr 0.8fr 1fr; gap: 12px;">
             <div class="form-group" style="margin: 0;">
-              <label>Monthly Stipend Ceiling *</label>
+              <label>Salary / Stipend Ceiling *</label>
               <input class="form-control" id="int-post-stipend" type="number" min="100" step="50" value="2500" required />
             </div>
             <div class="form-group" style="margin: 0;">
@@ -38523,14 +38690,33 @@
             <label>Required Skills (comma-separated, used for live student score matching) *</label>
             <input class="form-control" id="int-post-skills" type="text" required placeholder="e.g. JavaScript, Node.js, SQL, Communication, Git" />
           </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div class="form-group" style="margin: 0;">
+              <label>Pay Period</label>
+              <select class="form-control" id="int-post-salary-period">
+                <option value="/mo" selected>Per Month (/mo)</option>
+                <option value="/yr">Per Year (/yr)</option>
+                <option value="/hr">Per Hour (/hr)</option>
+                <option value="fixed">Fixed Package</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label>Benefits &amp; Perks</label>
+              <input class="form-control" id="int-post-benefits" type="text" placeholder="e.g. Health cover, Equity, Stipend" />
+            </div>
+          </div>
+          <div class="form-group" style="margin: 0;">
+            <label>Key Requirements (optional)</label>
+            <input class="form-control" id="int-post-requirements" type="text" placeholder="e.g. 3+ yrs experience, degree or strong portfolio" />
+          </div>
           <div class="form-group" style="margin: 0;">
             <label>Role Brief &amp; Deliverables *</label>
-            <textarea class="form-control" id="int-post-desc" rows="3" required placeholder="Describe key projects, mentorship exposure, and conversion path to full-time..."></textarea>
+            <textarea class="form-control" id="int-post-desc" rows="3" required placeholder="Describe key responsibilities, impact, growth path, and perks..."></textarea>
           </div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn-secondary" data-close-modal="modal-post-internship">Cancel</button>
-          <button type="submit" class="btn-primary" style="background: linear-gradient(135deg, #0f766e, #14b8a6); border: none;">🚀 Launch Internship Arena</button>
+          <button type="submit" class="btn-primary" style="background: linear-gradient(135deg, #0f766e, #14b8a6); border: none;">🚀 Publish to Talent &amp; Careers</button>
         </div>
       </form>
     </div>
